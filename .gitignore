@@ -10,8 +10,10 @@ __pycache__/
 ~$*
 
 # Restricted MIMIC exports distributed separately from the project code.
-/reviewer_03/patient_packages/
-/reviewer_03/assigned_patients.csv
-/reviewer_03/group_qr.png
+/reviewer_03/*
+!/reviewer_03/README.md
+patient-*.zip
+assigned_patients.csv
 reviewer_03_expert_review_atlas.html
 reviewer_statistics.xlsx
+group_qr.png
