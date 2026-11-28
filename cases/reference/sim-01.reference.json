@@ -1,0 +1,17 @@
+{
+  "case_id": "sim-01", "target_order_at": "2026-02-10T08:30:00Z", "target_order_locator": "synthetic-orders/sim-01/o1",
+  "reference_test": "d_dimer_first", "wells_total": 4,
+  "study_orders": [{"order_id":"synthetic-orders/sim-01/o1","ordered_at":"2026-02-10T08:30:00Z","test":"d_dimer_first","indication":"suspected_pe"}],
+  "wells_items": {
+    "dvt_signs": {"points": 0, "evidence_ids": ["n13"], "rationale": "无肿胀及深静脉触痛。"},
+    "pe_more_likely": {"points": 3, "evidence_ids": ["n14"], "rationale": "医师已比较鉴别诊断，并将 PE 列为最可能。"},
+    "tachycardia": {"points": 0, "evidence_ids": ["n12"], "rationale": "心率等于 100，未超过阈值。"},
+    "immobilisation_or_surgery": {"points": 0, "evidence_ids": ["n13"], "rationale": "否认近四周手术及制动。"},
+    "prior_dvt_or_pe": {"points": 0, "evidence_ids": ["n11", "n13"], "rationale": "既往核查及本次问诊均有阴性病史依据。"},
+    "haemoptysis": {"points": 1, "evidence_ids": ["n12"], "rationale": "本次有咯血。"},
+    "malignancy": {"points": 0, "evidence_ids": ["n13"], "rationale": "无恶性肿瘤或相关治疗。"}
+  },
+  "decisive_history_ids": [], "irrelevant_history_ids": ["n18"],
+  "guideline_ids": ["NG158-1.1.17-T2", "NG158-1.1.21"],
+  "applicability": "n12、n14 确认成人疑似 PE，仍需检查，肾功能和造影适用条件明确。完整资料下 4.0 分，落入 D-dimer 路径。"
+}

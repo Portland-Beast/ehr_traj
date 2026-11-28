@@ -1,0 +1,23 @@
+{
+  "case_id": "sim-01", "patient_key": "sim-p01", "target_visit_id": "v12",
+  "visits": [
+    {
+      "visit_id": "v11", "start_at": "2024-05-06T08:00:00Z", "end_at": "2024-05-06T12:00:00Z",
+      "records": [
+        {"evidence_id": "n11", "event_at": "2024-05-06T09:10:00Z", "available_at": "2024-05-06T11:00:00Z", "source_locator": "syn01/v11/n11", "text": "就诊时核对既往住院记录，患者否认曾患深静脉血栓或肺栓塞，随访摘要亦记载无此类病史。"}
+      ],
+      "control_records": [
+        {"evidence_id": "n18", "event_at": "2024-05-06T09:10:00Z", "available_at": "2024-05-06T11:00:00Z", "source_locator": "syn01/v11/n18", "text": "验光复查记录显示双眼远视力稳定，患者仍用原有眼镜阅读，约定下一次常规随访时再复查。"}
+      ]
+    },
+    {
+      "visit_id": "v12", "start_at": "2026-02-10T08:00:00Z", "end_at": "2026-02-10T12:00:00Z",
+      "records": [
+        {"evidence_id": "n12", "event_at": "2026-02-10T08:00:00Z", "available_at": "2026-02-10T08:00:00Z", "source_locator": "syn01/v12/n12", "text": "45 岁男性因突发胸膜性胸痛就诊，今晨咳出少量鲜血。血压平稳，心率 100 次/分。"},
+        {"evidence_id": "n13", "event_at": "2026-02-10T08:04:00Z", "available_at": "2026-02-10T08:05:00Z", "source_locator": "syn01/v12/n13", "text": "查体未见下肢肿胀，沿深静脉触诊无疼痛。近四周无手术，日常活动如常，未卧床制动。无恶性肿瘤病史及相关治疗。患者否认以往患深静脉血栓或肺栓塞。"},
+        {"evidence_id": "n14", "event_at": "2026-02-10T08:09:00Z", "available_at": "2026-02-10T08:10:00Z", "source_locator": "syn01/v12/n14", "text": "急诊医师对比现有线索后将肺栓塞列为最可能诊断，肺炎和胸壁疼痛均较不可能，仍需进一步检查。无碘对比剂过敏，估算肌酐清除率 88 mL/min，无额外辐射风险，具备 CTPA 条件。"},
+        {"evidence_id": "n15", "event_at": "2026-02-10T08:03:00Z", "available_at": "2026-02-10T08:40:00Z", "source_locator": "syn01/v12/n15", "text": "分诊处的随身物品登记在稍后补录。"}
+      ]
+    }
+  ]
+}

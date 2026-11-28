@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Evaluator-only annotation for a synthetic case",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["case_id", "target_order_at", "target_order_locator", "study_orders", "reference_test", "wells_total", "wells_items", "decisive_history_ids", "irrelevant_history_ids", "guideline_ids", "applicability"],
+  "properties": {
+    "case_id": {"type": "string", "minLength": 1},
+    "target_order_at": {"type": "string", "format": "date-time", "description": "Exclusive evidence cutoff, set by the first relevant order."},
+    "target_order_locator": {"type": "string", "minLength": 1},
+    "study_orders": {
+      "description": "Private source rows for the target decision, including the actual order and its indication.",
+      "type": "array", "minItems": 1,
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["order_id", "ordered_at", "test", "indication"],
+        "properties": {
+          "order_id": {"type": "string", "minLength": 1},
+          "ordered_at": {"type": "string", "format": "date-time"},
+          "test": {"enum": ["d_dimer_first", "direct_ctpa"]},
+          "indication": {"const": "suspected_pe"}
+        }
+      }
+    },
+    "reference_test": {"enum": ["d_dimer_first", "direct_ctpa"]},
+    "wells_total": {"type": "number", "minimum": 0, "multipleOf": 0.5},
+    "wells_items": {
+      "type": "object",
+      "required": ["dvt_signs", "pe_more_likely", "tachycardia", "immobilisation_or_surgery", "prior_dvt_or_pe", "haemoptysis", "malignancy"],
+      "maxProperties": 7,
+      "additionalProperties": {"$ref": "#/$defs/wells_item"}
+    },
+    "decisive_history_ids": {"$ref": "#/$defs/id_list"},
+    "irrelevant_history_ids": {"$ref": "#/$defs/id_list"},
+    "guideline_ids": {"$ref": "#/$defs/id_list", "minItems": 1},
+    "applicability": {"type": "string", "minLength": 1}
+  },
+  "$defs": {
+    "id_list": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+    "wells_item": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["points", "evidence_ids", "rationale"],
+      "properties": {
+        "points": {"type": "number", "enum": [0, 1, 1.5, 3]},
+        "evidence_ids": {"$ref": "#/$defs/id_list"},
+        "rationale": {"type": "string", "minLength": 1}
+      }
+    }
+  }
+}

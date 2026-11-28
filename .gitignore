@@ -1,0 +1,17 @@
+/local_work/*
+!/local_work/replay-qa/
+/local_work/replay-qa/*
+!/local_work/replay-qa/browser.cjs
+!/local_work/replay-qa/desktop.png
+!/local_work/replay-qa/mobile.png
+/.venv/
+__pycache__/
+.DS_Store
+~$*
+
+# Restricted MIMIC exports distributed separately from the project code.
+/reviewer_03/patient_packages/
+/reviewer_03/assigned_patients.csv
+/reviewer_03/group_qr.png
+reviewer_03_expert_review_atlas.html
+reviewer_statistics.xlsx

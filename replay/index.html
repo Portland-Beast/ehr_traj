@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>急诊病历回放 · ECE449</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="mast"><div><i class="cross" aria-hidden="true"></i><span>ECE449 <b>临床模拟室</b></span></div><span class="source">合成病例 · 脚本预演</span></header>
+  <main>
+    <div class="intro"><div><p class="kicker">疑似肺栓塞 · 下一项检查</p><h1>急诊病历回放</h1></div>
+      <form aria-label="选择回放"><label>病例<select id="case"><option value="sim-02">合成病例 02</option><option value="sim-01">合成病例 01</option></select></label>
+      <label>病史条件<select id="condition"><option value="full_history">完整病史</option><option value="current_only">仅本次就诊</option><option value="matched_irrelevant">等长无关病史</option></select></label></form>
+    </div>
+    <div class="workspace">
+      <section class="scene-panel" aria-label="模拟急诊室与回放控件">
+        <div class="scene-head"><h2>急诊观察室</h2><time id="clock"></time></div>
+        <canvas id="room" width="320" height="152" role="img" aria-label="像素急诊观察室，医生按当前工具调用移动"></canvas>
+        <div class="player"><div class="scrub"><span id="counter"></span><input id="scrubber" type="range" min="1" value="1" step="1" aria-label="跳转到工具调用"></div>
+          <div class="transport"><button id="play" class="primary" type="button">播放</button><button id="prev" type="button">上一步</button><button id="next" type="button">下一步</button><button id="restart" class="last" type="button">重播</button></div>
+        </div>
+      </section>
+      <section class="detail" aria-label="当前调用详情">
+        <div class="detail-head"><p class="kicker">当前工具调用</p><span id="status"></span></div>
+        <h2 id="action"></h2><code id="method"></code>
+        <div id="result" aria-live="polite"></div><details><summary>调用参数</summary><pre id="arguments"></pre></details>
+      </section>
+    </div>
+    <section class="steps"><h2>调用顺序</h2><div id="timeline" aria-label="按序浏览工具调用"></div></section>
+    <details class="screening"><summary>真实病例筛查汇总 <span>18 次候选就诊</span></summary>
+      <p>Reviewer 03 病例包的技术筛查共覆盖 18 次就诊。8 次 D-dimer 和 8 次疑似直接 CTPA 无法唯一定位首次目标医嘱，均为证据不足。另 2 次检得的是主动脉靶向检查，按题目范围排除。当前可直接纳入 0 次，两位人工审阅人的临床复核待完成。</p>
+    </details>
+  </main>
+  <script src="demo-events.js"></script><script src="room.js"></script><script src="player.js"></script>
+</body>
+</html>

@@ -1,0 +1,24 @@
+{
+  "id": "NICE-NG158",
+  "title": "Venous thromboembolic diseases: diagnosis, management and thrombophilia testing",
+  "publisher": "National Institute for Health and Care Excellence",
+  "edition": "2023-08-02",
+  "skill_version": "1.0.0",
+  "url": "https://www.nice.org.uk/guidance/ng158/chapter/Recommendations",
+  "scope": "研究题仅覆盖仍需进一步检查、可行 CTPA 的疑似 PE 成人。NG158 不覆盖妊娠。本题的二选一还要求影像和 D-dimer 路径均可评估。",
+  "passages": {
+    "NG158-1.1.17-T2": "1.1.17，表 2。疑似 PE 用两级 Wells 评估临床概率。总分 4 分及以下属 PE unlikely，高于 4 分属 PE likely。",
+    "NG158-1.1.18": "1.1.18。高于 4 分且适合 CTPA 时，尽可能立即安排 CTPA。对比剂过敏、估算肌酐清除率低于 30 mL/min 或放射风险较高者，先评估 V/Q SPECT 的适用性；若无法获得 SPECT，再评估 V/Q 平面显像。影像不能及时完成时，指南另有过渡处理。",
+    "NG158-1.1.21": "1.1.21。4 分及以下先查 D-dimer，尽可能在 4 小时内获得结果。若为阳性，再按 1.1.18–19 进入影像路径。若结果延迟，指南另有过渡处理。"
+  },
+  "criteria": {
+    "dvt_signs": {"points": 3, "definition": "DVT 临床体征至少包括下肢肿胀以及沿深静脉触诊疼痛。"},
+    "pe_more_likely": {"points": 3, "definition": "比较合理的鉴别诊断后，其他诊断比 PE 更不可能。单有疑似 PE 或要求排除 PE 的表述不足以支持此项。"},
+    "tachycardia": {"points": 1.5, "definition": "心率严格高于 100 次/分。"},
+    "immobilisation_or_surgery": {"points": 1.5, "definition": "制动超过 3 天，或在此前 4 周内手术。两者同时存在仍只记一次。"},
+    "prior_dvt_or_pe": {"points": 1.5, "definition": "有既往 DVT 或 PE。需核实患者、时态和是否已经确诊。两种病史同时存在仍只记一次。"},
+    "haemoptysis": {"points": 1, "definition": "咯血。"},
+    "malignancy": {"points": 1, "definition": "恶性肿瘤正在治疗、过去 6 个月内接受过治疗，或接受姑息治疗。"}
+  },
+  "threshold": 4
+}
