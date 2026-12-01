@@ -1,36 +1,94 @@
 <!doctype html>
 <html lang="zh-CN">
 <head>
-  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>急诊病历回放 · ECE449</title>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="referrer" content="no-referrer">
+  <title>像素医院 · 实时诊室</title>
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="live.css">
 </head>
 <body>
-  <header class="mast"><div><i class="cross" aria-hidden="true"></i><span>ECE449 <b>临床模拟室</b></span></div><span class="source">合成病例 · 脚本预演</span></header>
-  <main>
-    <div class="intro"><div><p class="kicker">疑似肺栓塞 · 下一项检查</p><h1>急诊病历回放</h1></div>
-      <form aria-label="选择回放"><label>病例<select id="case"><option value="sim-02">合成病例 02</option><option value="sim-01">合成病例 01</option></select></label>
-      <label>病史条件<select id="condition"><option value="full_history">完整病史</option><option value="current_only">仅本次就诊</option><option value="matched_irrelevant">等长无关病史</option></select></label></form>
+  <header class="mast">
+    <div class="mast-inner">
+      <a class="brand" href="#top"><i class="brand-mark" aria-hidden="true"><b></b></i>像素医院</a>
+      <nav aria-label="医院导航"><a href="#ward" aria-current="page">实时诊室</a><a href="records.html">病例阅档</a></nav>
+      <span class="source"><i></i>本机工作站</span>
     </div>
-    <div class="workspace">
-      <section class="scene-panel" aria-label="模拟急诊室与回放控件">
-        <div class="scene-head"><h2>急诊观察室</h2><time id="clock"></time></div>
-        <canvas id="room" width="320" height="152" role="img" aria-label="像素急诊观察室，医生按当前工具调用移动"></canvas>
-        <div class="player"><div class="scrub"><span id="counter"></span><input id="scrubber" type="range" min="1" value="1" step="1" aria-label="跳转到工具调用"></div>
-          <div class="transport"><button id="play" class="primary" type="button">播放</button><button id="prev" type="button">上一步</button><button id="next" type="button">下一步</button><button id="restart" class="last" type="button">重播</button></div>
+  </header>
+  <main id="top">
+    <div class="intro studio-intro">
+      <div><h1 id="page-title">接诊大厅</h1><p id="lobby-intro">选择一次真实就诊，或打开已经保存的接诊记录。</p><p id="ward-context" hidden></p></div>
+      <a class="skill-link" id="skill-link" href="/api/skill.zip" download hidden><i data-icon="book" aria-hidden="true"></i>下载接诊 Skill</a>
+    </div>
+
+    <section id="startup" class="panel startup" hidden>
+      <h2>启动本机诊室</h2><p id="startup-message">在项目根目录运行服务，然后打开本地诊室。</p>
+      <code>.venv/bin/python -m replay.live</code> <a href="http://127.0.0.1:8765/">打开本地诊室 ↗</a>
+    </section>
+    <noscript><p class="startup">请启用 JavaScript 查看诊室和会话记录。</p></noscript>
+
+    <section id="lobby" class="panel lobby" aria-label="会话大厅" hidden>
+      <form id="new-run">
+        <label for="case-select">真实就诊<span class="select-wrap"><select id="case-select" required></select></span></label>
+        <label for="condition-select">病史范围<span class="select-wrap"><select id="condition-select" aria-describedby="control-hint"><option value="full_history">完整病史</option><option value="current_only">仅本次就诊</option><option value="matched_irrelevant" disabled>等长无关病史</option></select></span></label>
+        <button class="create" id="create-run" type="submit">创建会话</button>
+      </form>
+      <label class="saved" for="run-select">打开已有会话<span class="select-wrap"><select id="run-select"><option value="">选择会话</option></select></span></label>
+    </section>
+    <p id="control-hint" class="notice" role="status" hidden></p>
+    <p id="notice" class="notice" role="status" hidden></p>
+    <details id="connection" class="panel connection" hidden>
+      <summary><span><i data-icon="signal" aria-hidden="true"></i>本场 MCP 接入配置</span><span class="chevron"></span></summary>
+      <div><p>将配置添加到本机 agent 客户端，加载本页提供的接诊 Skill。客户端完成初始化后，医生即入场。</p>
+        <pre id="config"></pre><button id="copy-config" class="quiet-button" type="button">复制配置</button><span id="copy-state" role="status"></span>
+      </div>
+    </details>
+
+    <section id="run-finish" class="run-finish" aria-labelledby="finish-title" hidden>
+      <div><h2 id="finish-title"></h2><p id="finish-summary"></p></div>
+      <button id="replay-run" class="replay-run" type="button" title="从接入事件开始播放完整日志"><i data-icon="restart" aria-hidden="true"></i>回看本场</button>
+    </section>
+    <div class="workspace live-ward" id="ward">
+      <section class="panel scene-panel" aria-labelledby="scene-title">
+        <div class="panel-head"><h2 id="scene-title"><i data-icon="monitor" aria-hidden="true"></i>急诊观察室</h2><span class="run-state" id="run-state">待接诊</span></div>
+        <div class="scene-viewport">
+          <div class="room-world"><canvas id="room" width="640" height="260" role="img" aria-label="像素急诊观察室，等待模型连接"></canvas>
+            <div class="speech" id="scene-bubble" aria-hidden="true" hidden><i id="bubble-icon" data-icon="file"></i><div><b id="bubble-title"></b><span id="bubble-phase"></span></div></div>
+          </div>
+          <figure class="closeup" id="closeup-box" hidden aria-hidden="true"><figcaption id="closeup-caption">操作特写</figcaption><canvas id="closeup" width="192" height="112"></canvas></figure>
+        </div>
+        <div class="station-strip" aria-label="工作位置">
+          <span data-station="bed"><i data-icon="bed" aria-hidden="true"></i>床旁工作站</span>
+          <span data-station="records"><i data-icon="archive" aria-hidden="true"></i>病史档案台</span>
+          <span data-station="desk"><i data-icon="book" aria-hidden="true"></i>决策工作台</span>
+        </div>
+        <div class="player">
+          <div class="scrub"><label for="scrubber" id="view-mode">事件进度</label><input id="scrubber" type="range" min="0" max="0" step="1" value="0" disabled><span id="counter">0 / 0</span></div>
+          <div class="transport">
+            <button type="button" id="play" class="primary" aria-pressed="false" disabled><i data-icon="play" aria-hidden="true"></i><span>播放回看</span></button>
+            <button type="button" id="prev" class="icon-button" aria-label="上一事件" disabled><i data-icon="prev" aria-hidden="true"></i></button>
+            <button type="button" id="next" class="icon-button" aria-label="下一事件" disabled><i data-icon="next" aria-hidden="true"></i></button>
+            <button type="button" id="follow" class="restart" disabled>跳到最新</button>
+          </div>
         </div>
       </section>
-      <section class="detail" aria-label="当前调用详情">
-        <div class="detail-head"><p class="kicker">当前工具调用</p><span id="status"></span></div>
-        <h2 id="action"></h2><code id="method"></code>
-        <div id="result" aria-live="polite"></div><details><summary>调用参数</summary><pre id="arguments"></pre></details>
+      <section class="panel live-detail" aria-labelledby="detail-title">
+        <div class="panel-head"><h2 id="detail-title"><i data-icon="file" aria-hidden="true"></i>事件详情</h2><span id="event-phase"></span></div>
+        <div class="event-content" aria-live="polite" aria-atomic="false">
+          <p id="event-meta" class="event-meta">诊室待命</p><h3 id="event-title">等待接诊</h3><p id="event-summary">创建会话，或打开已有会话查看记录。</p>
+          <div id="event-data"></div>
+        </div>
       </section>
     </div>
-    <section class="steps"><h2>调用顺序</h2><div id="timeline" aria-label="按序浏览工具调用"></div></section>
-    <details class="screening"><summary>真实病例筛查汇总 <span>18 次候选就诊</span></summary>
-      <p>Reviewer 03 病例包的技术筛查共覆盖 18 次就诊。8 次 D-dimer 和 8 次疑似直接 CTPA 无法唯一定位首次目标医嘱，均为证据不足。另 2 次检得的是主动脉靶向检查，按题目范围排除。当前可直接纳入 0 次，两位人工审阅人的临床复核待完成。</p>
-    </details>
+    <section class="panel journal" aria-labelledby="journal-title">
+      <div class="panel-head"><h2 id="journal-title"><i data-icon="timeline" aria-hidden="true"></i>交互日志</h2><span id="journal-count">0 条事件</span></div>
+      <p id="journal-empty">连接模型后，工具请求和返回会依次出现在这里。</p>
+      <ol id="event-list" aria-label="按记录顺序排列的事件"></ol>
+    </section>
+    <footer><span>像素医院 · MIMIC-IV</span><a href="records.html">打开静态病例阅档 ↗</a></footer>
   </main>
-  <script src="demo-events.js"></script><script src="room.js"></script><script src="player.js"></script>
+  <script src="icons.js"></script><script src="closeup.js"></script><script src="room.js"></script><script src="live.js"></script>
 </body>
 </html>

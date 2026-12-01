@@ -2,8 +2,10 @@
 !/local_work/replay-qa/
 /local_work/replay-qa/*
 !/local_work/replay-qa/browser.cjs
+!/local_work/replay-qa/live.cjs
 !/local_work/replay-qa/desktop.png
 !/local_work/replay-qa/mobile.png
+!/local_work/replay-qa/archive-actions.png
 /.venv/
 __pycache__/
 .DS_Store
