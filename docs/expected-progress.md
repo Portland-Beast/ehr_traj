@@ -6,7 +6,7 @@
 
 在恢复获授权的 Reviewer 03 原始包及本地筛查清单后使用。真实逐例输出均由 Git 忽略，不随仓库分发。
 
-完整报告还依赖全量来源数据库 `local_work/trajectory/records.sqlite3`、真实筛查输出，以及 `local_work/exploration/cases.json` 的已核对探索名单。数据库未恢复时，用 `python -m trajectory ingest` 从同批分配包新建（已有数据库拒绝覆盖）；探索名单按项目 README 的全量复查及 `screening.prepare_exploration` 步骤生成，或从受控备份恢复。PE-R036 的患者绑定必须来自该固定名单，不能手填为其他患者。复现既有结果需迁移同批原包、运行日志和独立审阅记录；新 agent 运行与审核可能产生不同结果。
+完整报告还依赖全量来源数据库 `local_work/trajectory/records.sqlite3`、真实筛查输出，以及 `local_work/exploration/cases.json` 的已核对探索名单。数据库未恢复时，用 `python -m trajectory ingest` 从同批分配包新建（已有数据库拒绝覆盖）；探索名单按[数据恢复说明](data-restoration.md)和[全量复查说明](pe-reassessment.md)恢复所需输入，再运行 `screening.prepare_exploration` 生成，或从受控备份恢复。PE-R036 的患者绑定必须来自该固定名单，不能手填为其他患者。复现既有结果需迁移同批原包、运行日志和独立审阅记录；新 agent 运行与审核可能产生不同结果。
 
 - [阶段报告](../local_work/checkpoint/index.html)：节点、真实执行证据、独立复核及限制。
 - [S11 纵向轨迹](../local_work/checkpoint/trajectories/S11/index.html)：全部可识别就诊、文书及结构化事件抽样。
@@ -20,13 +20,13 @@ S11 的范围是提供患者包内全部可识别就诊，不能理解为患者�
 
 ## 构建与复验
 
-从项目根目录运行：
+从项目根目录运行。轨迹重建使用独立目录，不覆盖工作台正在校验的封存演示：
 
 ```sh
 .venv/bin/python -m checkpoint.baseline
 for case_alias in S11 S09 S10 PE-R036; do
-  .venv/bin/python -m trajectory build --case "$case_alias"
-  .venv/bin/python -m trajectory check --case "$case_alias"
+  .venv/bin/python -m trajectory build --case "$case_alias" --output local_work/trajectory-rebuild
+  .venv/bin/python -m trajectory check --case "$case_alias" --output local_work/trajectory-rebuild
 done
 ```
 
@@ -61,7 +61,9 @@ agent 应根据实际搜索结果调用 `read_record`，阅读支持原文并继
 
 该命令只复核取回记录、字符偏移、原始来源行、包哈希、时间及指南，并补充轨迹就诊映射；所有节点仍为 `proposed`，不会自动批准或伪造临床审核。输出文件已存在时拒绝覆盖，另选新文件名。
 
-独立审核者需逐点判断检查意图、历史证据的肯否/时态、潜在影响、指南匹配及缺口；对支持阶段展示的节点，在审核副本记录 `review`（审核者、方法、结论、限制），显式改为 `supported_for_demo`，参考选择继续为空。未经审核者确认的条目不得升级。将审核完成的副本保存为 `local_work/checkpoint/decisions.json`，原模型输出保持不变。技术复验使用：
+独立审核者需逐点判断检查意图、历史证据的肯否/时态、潜在影响、指南匹配及缺口；对支持阶段展示的节点，在审核副本记录 `review`（审核者、方法、结论、限制），显式改为 `supported_for_demo`，参考选择继续为空。未经审核者确认的条目不得升级。
+
+已有封存演示仅核验现存 `local_work/checkpoint/decisions.json`，不得用新审核副本覆盖它。新运行的审核结果先保存在独立文件或工作区，通过 `--verify <新文件路径>` 复验，准备新的完整交付时再单独封存。原模型输出始终保持不变。当前归档的技术复验使用：
 
 ```sh
 .venv/bin/python -m checkpoint.review --run checkpoint-real-01 --verify local_work/checkpoint/decisions.json --replay
@@ -78,6 +80,8 @@ agent 应根据实际搜索结果调用 `read_record`，阅读支持原文并继
 每个阶段由未承担该阶段实现或标注的另一 agent 复核。`local_work/checkpoint/reviews/` 保存发现、修正和最终结论。agent 技术复核不等于两位临床审阅人签署，不得在报告中混称。
 
 ## 汇总报告
+
+以下命令用于审核后生成阶段报告。它会更新 `local_work/checkpoint/` 中的报告和交付指纹；仅回看既有封存演示时无需运行。已有归档应先保留一致备份，新的交付需要独立审核并生成对应的新封存记录，不应把新生成文件混入旧审计版本。
 
 完成真实标注和独立节点审核、生成 `decisions.json` 后运行：
 

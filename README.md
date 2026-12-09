@@ -1,80 +1,178 @@
-# ECE449 · 纵向病历与疑似肺栓塞检查决策
+# ECE449 · Long-Horizon EHR Benchmark
 
-## Expected Progress 真实数据成果入口（2026-12-09）
+基于真实纵向电子病历，研究 agent 能否检索既往深静脉血栓（DVT）或肺栓塞（PE）证据，并将其用于本次疑似 PE 的下一项检查决策：先查 D-dimer，还是直接进行 CT 肺动脉造影（CTPA）。项目结合患者轨迹、固定临床指南、标注 agent 和受时间约束的 EHR 工具环境。
 
-本轮新增可复现的真实患者轨迹构建、带审计日志的标注 agent 工具和阶段报告生成器。[构建与运行说明](docs/expected-progress.md) · [本地阶段报告](local_work/checkpoint/index.html) · [S11 完整轨迹](local_work/checkpoint/trajectories/S11/index.html)。真实逐例材料仅在已恢复原始包及本地产物的授权设备上可用，不随 Git 分发。
+本 README 按本轮 **Expected Progress** 展示实际成果，并说明完整工作流尚未完成的部分。进度截至 **2026-12-09**；项目用于回顾性研究与教学。
 
-阶段节点与正式评分题分开：研究范围仍是疑似 PE 的下一项检查，首次目标医嘱、完整参考分支及双人临床共识尚待核验。真实标注工作流不等于已完成四个 agent 的正式历史对照实验。
+## 阶段成果概览
 
-研究问题是：面对同一次疑似肺栓塞（PE）就诊，agent 能否从既往就诊中找回深静脉血栓（DVT）或 PE 的证据，并据此在先查 D-dimer 和直接做 CTPA 之间作出选择？
+- **Trajectory Construction：已完成阶段目标。** 全量探索已摄取 139 位患者、2,093 次就诊、41 张来源表，共 3,415,440 条来源记录；其中已构建并独立核验 4 条真实患者轨迹，合计 67 次就诊、111,825 条来源行、97,376 条临床事件及 384 份文书。
+- **Identification of Key Decision Points：已完成阶段目标。** 从真实轨迹识别并复核 3 个不同目标就诊的 PE 检查节点，保存历史证据、时间、指南依据和潜在影响。节点状态为 `supported_for_demo`，尚不是正式评分题。
+- **Preliminary Agent Demonstration：已完成阶段目标。** 一次真实 Codex 标注 agent 运行完成 23 次实际工具调用，工具失败 0 次，生成 3 个结构化节点候选；另一个 agent 重放调用并核对原始来源。工作台已接入真实执行回看、节点、轨迹与证据原文。
 
-## 2026 年 12 月 1 日进度
+上述真实产物位于获授权设备的 `local_work/`，不随公共仓库分发。仓库提供通用代码、固定指南、合成测试和聚合说明。阶段成果不能据此推断临床决策准确率、历史信息增益或完整 benchmark 已完成。
 
-- **任务 1 · 真实病例筛查。** 已从 139 个患者包中抽取 18 次就诊，完成两轮技术复核并回查 142 处证据。8 次 D-dimer 候选和 8 次疑似直接 CTPA 候选均缺少可唯一定位的首次目标医嘱，另有 2 次因检得主动脉靶向 CTA 排除。可直接纳入正式测试集的就诊为 **0 次**。下一步由两位审阅人核对原始申请、开单时间和当时可见的证据，再记录共识。[筛查汇总](docs/task1-screening.md)
-- **任务 2–4 · 指南、病例和模拟病历环境。** 已固定 NICE 指南版本，并用两组合成病例在完整病史、仅本次就诊和等长无关病史三种条件下验证了六场 MCP 会话。[指南审核](docs/task2-review.md) · [环境审核](docs/task4-review.md)
-- **任务 7 · 像素医院。** 真实就诊已跑通病历检索、查阅指南、提交和回放。截至当日，本机记录了 3 场已完成、2 场中断、6 场等待接入。真实病例的观察截止点暂取首次可定位的筛查检查；等长无关病史对照仍待逐例审核匹配材料。[直播与回放审核](docs/task7-review.md) · [对照材料](ehr_mcp/history-control.md)
-- **任务 5、6 · 四个 agent 实跑与评分。** 按计划暂缓。12 月 2 日 checkpoint 可展示真实病例的筛查过程与接诊回放，并用合成病例演示既往 DVT 证据如何改变检查选择。[实施计划](docs/checkpoint-plan.md)
+## 1. Trajectory Construction：真实纵向轨迹
 
-## 本机演示
+### 数据结构与组织
 
-**像素医院可直播 agent 对真实 MIMIC 就诊的 MCP 调用，并保存整场回看。** 在本机运行 `.venv/bin/python -m replay.live` 后，从已核对的 18 次就诊中选一例创建会话。页面提供接诊 Skill 和本场专用的 MCP 配置。[本机实时诊室](http://127.0.0.1:8765/) · [连接与回看说明](replay/README.md)
-
-## 从哪里开始
-
-- **筛查员**按下方步骤恢复本机的 Reviewer 03 病例包。已筛 18 次就诊的汇总结论和核查方法见[筛查审核](docs/task1-review.md)，原工作簿内留有两位人工审阅人的独立意见和共识栏。[分发包说明](reviewer_03/README.md)
-- **病例作者**使用固定版 NICE 离线指南。任务 3 的两例合成时间线、参考答案和历史对照保留为技术测试材料。[指南审核](docs/task2-review.md) · [离线指南包](guidance/dist/pe-wells-guidance-v1.0.0.zip) · [病例格式](cases/README.md)
-- **环境开发者**按[本地服务运行说明](ehr_mcp/README.md)启动单一患者、就诊和历史条件的 stdio MCP 会话。可在 `.venv` 中运行 `python -m ehr_mcp.check` 复验六场会话。[合成病例盲审](docs/task3-review.md) · [MCP 独立审核](docs/task4-review.md)
-- **病例审阅人**可在实时诊室观察客户端的工具请求与应答，也可在静态阅档中核查原表记录、时间和证据缺口。公开展示可使用筛查汇总。逐例页面及截图留在获授权环境内。[本地回放说明](replay/README.md) · [筛查汇总](docs/task1-screening.md)
-
-## 在另一台电脑接续工作
-
-用有仓库访问权的账号在新目录重新克隆。另一台电脑如有清理前的旧副本，也应新建目录；从旧副本迁移下节列出的本地资料时，请跳过 `.git/`，避免将旧提交或分支推回 GitHub。
-
-```sh
-git clone https://github.com/Portland-Beast/ehr_traj.git ehr_traj-clean
-cd ehr_traj-clean
+```text
+Patient
+├── Encounter：住院、急诊及关联 ICU 区间
+│   └── Event：诊断、检验、用药、操作、影像和文书
+│       └── SourceRef：原始表、记录行位置与校验信息
+└── Patient-level records：无法唯一归属就诊的记录
 ```
 
-新克隆带有回放界面、生成器、固定版指南、汇总报告和两组技术测试材料。真实逐例数据包及其截图仅在获授权的本机保存。要看真实就诊，请先按下节恢复资料并生成回放。单独检查任务 3、4 时，在 macOS 或 Linux 上用 Python 3.11 或更高版本运行以下命令。
+轨迹以患者为单位关联多次就诊，保存各次就诊的起止时间，并将临床事件按发生时间排列。急诊与随后住院按原始关联组织，避免重复计算就诊；未能唯一归属的资料单列为患者级记录。字典及关联明细保留在来源层，不重复当作临床事件。
+
+每条事件保留发生时间 `event_at`、可用时间 `available_at`、时间精度、来源定位和关联依据。日期级、区间级和未知时间明确标记；原始小数秒不截断。完整轨迹是回顾性研究视图，严格决策视图另要求：
+
+```text
+event_at ≤ available_at ≤ simulation_clock
+available_at < decision_cutoff
+```
+
+未知发布时间的资料不能进入严格决策视图。当前真实节点的截止仍为筛查检查代理，不能称为已核实的首次目标医嘱。
+
+### 已交付内容
+
+主展示轨迹包含提供患者包内全部 15 次可识别就诊；另外三条轨迹用于承载本轮决策点。四条轨迹均已与原始 ZIP 独立核验来源行、事件覆盖、关联、排序及时间规则。
+
+每条轨迹输出：
+
+- `trajectory.json`：患者轨迹结构、就诊、文书及覆盖信息。
+- `events.jsonl.gz`：完整临床事件索引。
+- `sources.jsonl.gz`：受限原始来源行，仅用于本地核查。
+- `index.html`：离线时间线，展示全部就诊、文书和明示的结构化事件抽样。
+- `check.json`：来源与时间边界校验结果。
+
+这里的“完整”限于提供的数据包，不代表患者全部院外经历；记录空档不等于期间没有就医。实现见 [`trajectory/`](trajectory/)。
+
+## 2. Identification of Key Decision Points：三个历史相关节点
+
+三个节点均对应真实轨迹中的不同目标就诊，讨论可能受既往记录影响的 PE 检查决策。公共 README 仅概括其问题，不披露逐例临床历史、测量值或原文：
+
+1. **历史证据是否被纳入？** 在本次 PE 检查前的概率评估中，如何找回并核实相关既往病史，避免遗漏历史因素？
+2. **纵向信息如何与当前观测结合？** 如何将既往诊疗记录与本次动态观测放在各自时间背景中，形成下一项检查的依据？
+3. **不同时间、部位的检查如何解释？** 当前局部检查与既往病史提供不同信息时，如何分别判断其意义，而不以一项记录替代完整评估？
+
+每个节点保存病例与目标就诊索引、时间或时间窗、关键历史证据及原文位置、潜在影响机制、当前证据、指南段落、适用性与例外、实际处置、参考决策状态和审核记录。
+
+节点采用三个状态：`proposed` 表示模型提议；`supported_for_demo` 表示原文支持其阶段展示；`benchmark_ready` 表示已满足正式参考题要求。本轮三个节点属于第二类，参考检查仍为空。**历史可能影响决策，不等于已经证明它改变了检查分支或带来准确率提升。** 具体证据仅在本地工作台与 `local_work/checkpoint/decisions.json` 查看。
+
+## 3. Preliminary Agent Demonstration：真实执行结果
+
+### 已运行的工作流
+
+```text
+读取当前观察窗口
+→ 回顾筛查检查以定位候选节点
+→ 搜索历史病历并阅读支持原文
+→ 检索固定指南
+→ 输出结构化节点与证据缺口
+→ 独立 agent 复核来源、时间和引用
+```
+
+实际执行者为 Codex 协作 agent，运行名为 `checkpoint-real-01`。Python harness 负责检索、日志和结构校验；查询选择及候选分析由真实 agent 完成。底层精确模型版本未向工具暴露，已按未知记录。
+
+本次运行使用审计型 **CLI harness**，复用 EHR MCP 会话与投影逻辑；它不是 stdio MCP 客户端运行，也不是最终多模型评测。固定指南来自 [NICE NG158 离线索引](guidance/ng158.json)，涵盖本项目 PE 检查路径所需的三处段落。回顾性锚点仅用于标注定位，不得作为决策时评测输入。
+
+实际结果为 **23 次工具调用、0 次工具失败、3 个模型候选**。参数、返回、模型输出、版本指纹和回执均已保存；独立复核重放全部调用，并核对引用片段、原始来源及指南。工具调用成功不等于临床决策正确。
+
+### 在工作台查看
+
+安装依赖并恢复受控演示产物后，从项目根目录启动：
+
+```sh
+.venv/bin/python -m replay.live
+```
+
+打开[真实 agent 演示](http://127.0.0.1:8765/?demo=checkpoint-real-01#ward)，点击「播放回看」，或逐条选择日志。可在同一工作台内查看实际参数、原文和指南，打开三个节点的目标就诊、完整患者轨迹和引用证据。患者级未归属记录单列，不算额外就诊。
+
+该界面回看已封存的真实执行；原日志未单独记录返回时刻，因此只展示实际保存的 23 条调用观测，不补造请求／返回时刻、耗时或 MCP 握手。实时 MCP 接诊仍通过原来的创建会话入口使用。详见[工作台说明](replay/README.md)。
+
+本地证据入口：
+
+- [阶段报告](local_work/checkpoint/index.html)与[最终验收记录](local_work/checkpoint/reviews/final-audit.json)。
+- [轨迹目录](local_work/checkpoint/trajectories/)与[主展示时间线](local_work/checkpoint/trajectories/S11/index.html)。
+- [审核后的节点](local_work/checkpoint/decisions.json)。
+- [实际调用日志](local_work/checkpoint/annotation/checkpoint-real-01/calls.jsonl)、[模型原始输出](local_work/checkpoint/annotation/checkpoint-real-01/output.json)及[运行配置](local_work/checkpoint/annotation/checkpoint-real-01/manifest.json)。
+
+这些链接仅在恢复相应私有文件后有效。只克隆公共仓库无法获得真实病历画面；文件缺失或封存校验不符时，工作台会明确提示。
+
+## 完整工作流进度
+
+```mermaid
+flowchart LR
+    A[真实 EHR] --> B[摄取与候选筛查]
+    B --> C[纵向轨迹构建]
+    C --> D[标注 agent]
+    G[固定临床指南] --> D
+    D --> E[独立 agent 证据复核]
+    E --> F[工作台演示与报告]
+    E -. 待完成 .-> H[临床双人审核与题集冻结]
+    H -. 待完成 .-> I[四 agent 三条件评测与评分]
+```
+
+1. **数据摄取与筛查：已实现。** 已建立全量来源库并复查 141 次候选。候选召回、具名医嘱核验和正式病例纳入分别记录；筛查命中不等于可评分题。
+2. **轨迹构建：已实现并验证四例。** 通用构建、导出、来源检查和严格时间过滤已运行。全量来源库已摄取，不表示每位患者都已完成展示级轨迹审核。
+3. **节点标注：完成初步真实运行。** 规则用于候选召回，agent 检索指南并输出候选，独立 agent 复核三个节点。当前尚非覆盖全部患者的自动标注流程。
+4. **Clinical Guidance Skill：PE 检查路径已固定。** 支持指南检索、Wells 条目及适用性讨论；更广泛的治疗任务尚不能沿用这三段内容宣称已有完整覆盖。
+5. **模拟 EHR 与 MCP：基础环境可用。** 已实现历史范围、检索、原文分页、时钟、提交和日志，并用两组合成病例、三种病史条件验证六场隔离会话。对照材料及临床动作推进能力仍需逐项验收。
+6. **工作台：已接入真实演示。** 23 条调用回看、三个节点、四条轨迹及原文可在站内查看；桌面、手机、刷新和接诊切换已有独立浏览器复核。
+7. **正式参考题：待完成。** 本轮三个展示节点均未冻结正式参考选择，首次目标医嘱、完整临床评估及双临床审阅人共识仍需核实。
+8. **最终模型比较与评分：待开展。** 计划中的 GPT、Doubao、WorkBuddy、DeepSeek 四个 agent 的统一配置、真实题三条件配对运行、准确率与历史利用增益尚未完成，当前不报告这些指标。
+
+## 当前问题与下一步
+
+- **真实决策截止难以唯一定位。** 现有筛查检查时间不能替代首次因疑似 PE 开立的目标医嘱。下一步回查原始申请、医嘱关联与开单时间，核实后再冻结截止。
+- **当前临床证据与适用性不完整。** 部分 Wells 条目、鉴别诊断及影像适用性仍未知；缺失不能当作阴性，也不能从实际检查倒推正确选择。下一步逐项补证并完成双人临床审核。
+- **时间与归属存在不确定性。** 某些来源缺独立发布时间或只能按日期、区间定位。严格视图排除无法确认可用性的资料，代理假设单独版本化；后续继续核验时间与就诊关联。
+- **实验题集和对照尚未冻结。** 三个阶段节点不足以支持正式准确率比较。下一步先形成 `benchmark_ready` 题集，按患者划分开发／测试，再核验同患者等长无关病史材料。
+- **初步运行不能替代最终 benchmark。** 精确模型版本未知，独立 agent 复核也不等于临床双人签署。后续固定模型、harness、指南、工具预算和参考版本，运行完整病史、仅本次、等长无关病史条件，报告决策表现、配对增益、指南一致性、效率、安全及失败案例。
+
+实施顺序是：**核实首单与当前证据 → 双人临床共识 → 冻结题集与对照 → 四 agent 同题配对运行 → 评分和失败分析**。原 proposal 的四 agent checkpoint 承诺尚未全部履行，本轮完成的是上述三项 Expected Progress。
+
+## 安装与复现
+
+### 不依赖真实病历的技术验证
+
+需要 Python 3.11 或更高版本，从项目根目录运行：
 
 ```sh
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
 .venv/bin/python scripts/check_framework.py
 .venv/bin/python -m ehr_mcp.check
+.venv/bin/python -m ehr_mcp.check_interval
+.venv/bin/python -m ehr_mcp.check_source_supplement
 ```
 
-框架检查应显示 **6 项工具接口、3 处指南段落、2 组合成病例**，随后复验六场合成 MCP 测试会话。运行这些技术检查无需真实病例包。
+框架检查覆盖 6 项合成工具接口、3 处指南段落及 2 组合成病例；MCP 验证覆盖两病例与三条件的六场会话。时间区间和补充来源另有针对性测试。这些检查证明技术行为，不证明真实节点的参考答案正确。
 
-### 真实筛查资料仅保存在本机
+### 真实轨迹重建
 
-下列路径均相对于项目根目录。需要接续真实病例工作时，在有相应数据访问授权的设备上，经项目批准的渠道取得同一份 Reviewer 03 分发包或备份，按原目录放回。克隆后，文档里的本地逐例工作簿和台账链接要在恢复相应文件后才能打开。
-
-- `reviewer_03/patient_packages/` 保存 139 个原始患者 ZIP，保持压缩状态和原文件名；`reviewer_03/assigned_patients.csv` 保存分配清单。迁移后可对照其中的 `bundle_filename` 和 `sha256` 列逐包校验。
-- `reviewer_03/reviewer_03_expert_review_atlas.html` 是逐例浏览用的离线图册，`reviewer_03/reviewer_statistics.xlsx` 含逐例统计。原机器在项目根目录也留有同名副本。按需恢复浏览用文件；筛查脚本直接读取 ZIP。`reviewer_03/group_qr.png` 是分发包附带的沟通群二维码，运行项目无需此图。
-- 如果在离线图册里写过批注，先在原机器当时使用的浏览器中点击「导出审阅 JSON」。将导出文件通过同一受控渠道带到新机，在图册中选择「导入审阅 JSON」。图册批注保存在浏览器本地存储中，复制 HTML 文件只会迁移图册本身。
-- `local_work/screening/` 保存抽样清单、原始初筛快照、逐例证据、独立意见、技术复核台账、工作簿及其预览。接着上次的审核工作时，从原机器或受控备份将**整个目录**恢复到同一相对路径。保留 `outputs/` 下的子目录，在原有 `task1-screening.xlsx` 的「人工复核」页继续填写。已有手填意见和当时的初筛快照只能从原件或备份恢复。
-
-**只有病例包时**，可在干净副本中重建技术筛查结果。先放好同一批 139 个 ZIP，再从项目根目录依次执行以下命令。正常复验会覆盖 18 次就诊和 142 处证据引用。
+先按[数据恢复与换机说明](docs/data-restoration.md)恢复授权患者包、分配清单、筛查清单及探索病例绑定。使用独立目录重建，保留原封存演示：
 
 ```sh
-python3 screening/screen_candidates.py
-python3 screening/check_independent.py
-python3 screening/verify_screening_refs.py
-python3 screening/review_rounds.py
+for case_alias in S11 S09 S10 PE-R036; do
+  .venv/bin/python -m trajectory build --case "$case_alias" --output local_work/trajectory-rebuild
+  .venv/bin/python -m trajectory check --case "$case_alias" --output local_work/trajectory-rebuild
+done
 ```
 
-需要新工作簿时，在已安装 `@oai/artifact-tool` 的 Node 环境运行 `node screening/build_workbook.mjs local_work/screening local_work/screening/task1-rebuilt.xlsx`。导出时指定新文件名；生成的「人工复核」页留空，供重新审核。[复现说明](docs/task1-screening.md)
+全量摄取、真实 agent 新运行、审核草案及报告生成见[详细复现说明](docs/expected-progress.md)。新运行必须由真实 agent 执行并重新审核，不能用脚本填入固定答案；不要覆盖旧日志、审核或封存产物。
 
-**恢复像素医院。** 放好原始病例包及上述技术筛查结果后，从项目根目录运行下列命令，再打开[本机实时诊室](http://127.0.0.1:8765/)。生成的 `local_work/real-replay/cases.js` 含逐例资料，由 Git 忽略。在另一台获授权电脑上可用相同输入重新生成。
+## 代码与资料导航
 
-```sh
-python3 -m replay.build_real
-.venv/bin/python -m replay.live
-```
+- [`trajectory/`](trajectory/)：全量来源摄取、候选发现、轨迹导出与核验。
+- [`screening/`](screening/)：真实候选筛查、医嘱关联和审核包构建。
+- [`annotation/`](annotation/)：真实标注 agent 的只读工具、日志及输出校验。
+- [`guidance/`](guidance/)：固定临床指南与规则；[`cases/`](cases/)：公开合成技术样例及独立参考标注。
+- [`ehr_mcp/`](ehr_mcp/README.md)：受约束的病历环境与 MCP 接口。
+- [`replay/`](replay/README.md)：像素工作台、真实调用展示与回放。
+- [`checkpoint/`](checkpoint/)：基线、来源复核和阶段报告工具。
+- [`docs/`](docs/)：筛查、方法、复现及阶段审核说明；[`reviewer_03/README.md`](reviewer_03/README.md)：原始分发包说明。
 
-以往的真实接诊事件保存在 `local_work/live/runs.sqlite3`。如需接着回看，请额外迁移该数据库的一致快照。真实病例、运行日志和逐例截图只在获授权设备之间迁移。[备份与恢复](replay/README.md)
-
-真实病例 MCP 从本机原始包检索观察边界前已可用的测量和报告全文。新电脑恢复病例包后，新建「完整病史」会话即可使用。若另行准备过等长无关病史对照，其审阅清单和来源归档位于仅本机保存的 `local_work/history-controls/`，也需按原路径迁移。[真实病历工具说明](ehr_mcp/README.md) · [对照材料](ehr_mcp/history-control.md)
-
-项目依据为[课程任务书](project-ehr-traj.docx)、[小组 proposal 第 3–5 节](project_proposal_instruction.docx)及「探索文件夹内容」项目对话。
+真实病例、逐例标注、运行映射、日志与截图保存在被 Git 忽略的本地目录，仅在获授权环境中使用。公共演示使用合成病例，公开仓库保留代码与聚合结论。任务依据为[课程任务书](project-ehr-traj.docx)和[本组 proposal](project_proposal_instruction.docx)。
