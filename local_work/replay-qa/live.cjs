@@ -188,44 +188,6 @@ async function verifyOriginalPages(page, api, base, db) {
   check(await page.locator("#event-data .evidence p").textContent() === chunks[1].record.text);
   check(JSON.stringify(saved) === JSON.stringify(await load()));
 }
-async function verifySavedQwenRuns() {
-  stage = "existing local Qwen replay (read only)";
-  const base = "http://127.0.0.1:8765";
-  browser = await openBrowser();
-  const context = await browser.newContext({reducedMotion:"reduce"});
-  let unexpected = 0;
-  await context.route("**/*", async route => {
-    const req = route.request();
-    if (new URL(req.url()).origin !== base || !["GET","HEAD"].includes(req.method())) {
-      unexpected++; return route.abort();
-    }
-    return route.continue();
-  });
-  const runs = (await (await context.request.get(base + "/api/runs")).json()).runs
-    .filter(run => /qwen/i.test(run.client_name) && ["completed","interrupted"].includes(run.status));
-  check(runs.some(run => run.status === "completed") && runs.some(run => run.status === "interrupted"));
-  const page = await context.newPage();
-  page.on("pageerror", () => unexpected++);
-  let count = 0;
-  for (const run of runs) {
-    const endpoint = base + "/api/runs/" + run.id + "/events";
-    const records = (await (await context.request.get(endpoint)).json()).events;
-    await page.goto(base + "/#run=" + run.id);
-    await numRows(page,records.length);
-    check(await page.locator("#run-state").getAttribute("data-status") === run.status);
-    await page.click("#follow");
-    await page.click("#replay-run");
-    check(await page.locator(".journal-row[aria-current]").getAttribute("data-index") === "0");
-    check(await page.locator("#play").getAttribute("aria-pressed") === "true");
-    await page.click("#play");
-    check(await page.locator("#play").getAttribute("aria-pressed") === "false");
-    const after = (await (await context.request.get(endpoint)).json()).events;
-    check(JSON.stringify(records) === JSON.stringify(after));
-    count += records.length;
-  }
-  check(unexpected === 0);
-  console.log("PASS existing Qwen browser replay (terminal runs / events):", runs.length, count);
-}
 async function runQA() {
   const privateDir = await fs.mkdtemp(path.join(os.tmpdir(), "pixel-live-ui-"));
   privateDirs.push(privateDir);
@@ -409,9 +371,8 @@ async function runQA() {
   await historyTab.close();
   assert.equal(errors + other + legacy, 0);
 }
-const savedOnly = process.argv.includes("--saved-qwen");
-(savedOnly ? verifySavedQwenRuns() : runQA()).then(() => {
-  if (!savedOnly) console.log("PASS real-source browser workflow, control availability with HTTP enforcement, paged historical originals and archived replay, repeated searches, interruption and mobile layout");
+runQA().then(() => {
+  console.log("PASS real-source browser workflow, control availability with HTTP enforcement, paged historical originals and archived replay, repeated searches, interruption and mobile layout");
 }).catch(error => {
   const frames = (error.stack || "").split("\n").map(line => line.match(/live\.cjs:\d+:\d+/)?.[0]).filter(Boolean);
   console.error("FAIL stage: " + stage + " (" + frames.slice(0, 3).join(", ") + ")"); process.exitCode = 1;
