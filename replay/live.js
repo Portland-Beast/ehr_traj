@@ -3,6 +3,7 @@
   "use strict";
   const get = id => document.getElementById(id);
   const tools = {
+    read_anchor: ["回顾筛查检查（仅标注）", "records", "review", "file"],
     read_current: ["查阅本次就诊", "bed", "intake", "file"],
     list_history: ["打开既往就诊目录", "records", "list", "archive"],
     search_history: ["检索病史", "records", "search", "search"],
@@ -38,7 +39,7 @@
   const toolInfo = name => Object.hasOwn(tools, name) ? tools[name] : null;
   const titleFor = event => toolInfo(event.tool)?.[0] || event.tool || "调用工具";
   const lifecycleTitles = {connected:"模型接诊待命", ended:"接诊完成", interrupted:"会话中断"};
-  const terminal = status => status === "completed" || status === "interrupted";
+  const terminal = status => status === "completed" || status === "interrupted" || status === "annotation_archived";
   const wallTime = at => {
     const date = new Date(at);
     return Number.isNaN(date.valueOf()) ? "" : date.toLocaleTimeString("zh-CN", {hour12:false});
@@ -97,6 +98,7 @@
   function updateStatus(status, clientName) {
     if (!run) return;
     run.status = status;
+    get("skill-link").hidden = false;
     if (clientName) run.client_name = clientName;
     const index = runs.findIndex(item => item.id === run.id);
     if (index < 0) runs.unshift(run);
@@ -127,11 +129,11 @@
     return chars.length > limit ? chars.slice(0, limit - 1).join("") + "…" : chars.join("");
   }
   function requestFor(event) {
-    return event.type === "call_started" ? event : requests.get(event.call_id);
+    return event.type === "call_started" || event.source_type === "annotation_archive" ? event : requests.get(event.call_id);
   }
   function callLabel(event) {
     const start = requestFor(event);
-    return start ? "请求 #" + start.seq : "";
+    return start ? (start.source_type === "annotation_archive" ? "调用 #" : "请求 #") + start.seq : "";
   }
   function actionTitle(event, limit = 50) {
     const args = requestFor(event)?.arguments || {};
@@ -180,7 +182,7 @@
     button.type = "button";
     button.dataset.index = index;
     const copy = node("div", null, "journal-copy");
-    copy.append(node("strong", lifecycleTitles[phase] || actionTitle(event)));
+    copy.append(node("strong", (event.source_type === "annotation_archive" ? event.case_id + " · " : "") + (lifecycleTitles[phase] || actionTitle(event))));
     const detail = node("div", null, "journal-note");
     const pair = callLabel(event);
     if (pair) detail.append(node("span", pair, "call-pair"));
@@ -205,7 +207,7 @@
     while (pending.has(events.length + 1)) {
       const event = pending.get(events.length + 1);
       pending.delete(event.seq);
-      if (event.type === "call_started" && event.call_id) requests.set(event.call_id, event);
+      if ((event.type === "call_started" || event.source_type === "annotation_archive") && event.call_id) requests.set(event.call_id, event);
       appendRow(event, events.length);
       events.push(event);
       newestStatus = connectionState(event) || newestStatus;
@@ -304,7 +306,7 @@
       ["查看已读取的下一页", item => nextOffset != null && (item.result.offset ?? requestFor(item)?.arguments?.offset ?? 0) === nextOffset]
     ]) {
       const page = events.findIndex(item => item.tool === "read_record" && item.type === "call_returned" &&
-        item.result?.record?.evidence_id === record.evidence_id && findPage(item));
+        item.result?.record?.evidence_id === record.evidence_id && (event.source_type !== "annotation_archive" || item.case_id === event.case_id) && findPage(item));
       if (page < 0) continue;
       const button = node("button", label, "quiet-button");
       button.type = "button";
@@ -325,6 +327,10 @@
     const result = event.result || {};
     const start = requests.get(event.call_id);
     fact(parent, "病例相对时间", event.sim_time || result.sim_time);
+    if (event.source_type === "annotation_archive") {
+      fact(parent, "所属病例", event.case_id);
+      fact(parent, "计时说明", "原日志记录调用时刻；未记录独立返回时刻或耗时。");
+    }
     if (event.type === "call_failed") {
       fact(parent, "错误代码", result.error);
     } else {
@@ -335,6 +341,7 @@
       }
       if (["read_current","search_history"].includes(event.tool) && start?.arguments) filterFacts(parent, start.arguments);
       if (event.tool === "read_record" && result.record) showRecordPage(event, parent);
+      if (event.tool === "read_anchor") { fact(parent, "研究视图", "回顾性锚点，仅用于标注，不进入决策时输入"); excerpt(parent, "筛查检查原文", result.text, result.source_table); }
       if (Array.isArray(result.records)) for (const row of result.records.slice(0, 2)) {
         excerpt(parent, row.evidence_id || "返回记录", row.text, row.source_locator);
       }
@@ -349,6 +356,9 @@
         const args = start.arguments || {};
         fact(parent, "模型选择", decisions[args.choice] || args.choice);
         fact(parent, "模型所报 Wells 分", args.wells_score);
+        if (result.score_range) fact(parent, "Wells 分数范围", result.score_range.join(" – "));
+        if (args.gap_reason) fact(parent, "缺口类别", args.gap_reason);
+        fact(parent, "评分状态", "已收件，尚无核验参考答案");
         fact(parent, "模型给出的理由", args.reason);
         if (args.evidence_ids?.length) fact(parent, "引用证据", args.evidence_ids.join("、"));
         if (args.guideline_ids?.length) fact(parent, "引用指南", args.guideline_ids.join("、"));
@@ -412,7 +422,7 @@
     const phaseLabel = phaseNames[phase] || "";
     text("event-phase", phaseLabel);
     get("event-phase").dataset.phase = phase;
-    const meta = event ? ["事件 #" + event.seq, "本机 " + wallTime(event.at), event.tool, callLabel(event)].filter(Boolean).join(" · ") : run ? run.case_id + " · " + conditions[run.condition] : "诊室待命";
+    const meta = event ? ["事件 #" + event.seq, (event.source_type === "annotation_archive" ? "记录调用 " : "本机 ") + wallTime(event.at), event.case_id, event.tool, callLabel(event)].filter(Boolean).join(" · ") : run ? run.case_id + " · " + conditions[run.condition] : "诊室待命";
     text("event-meta", meta);
     let title, summary, view, presence = "waiting";
     if (!event) {
@@ -431,6 +441,8 @@
         view = appearance(receipt, index);
         const args = requests.get(receipt.call_id)?.arguments || {};
         fact(data, "已接收的决定", decisions[args.choice] || args.choice);
+        fact(data, "评分状态", "探索运行，未评分");
+        if (args.reason) fact(data, "提交理由", args.reason);
       }
     } else {
       view = appearance(event, index);
@@ -556,6 +568,7 @@
   }
   function resetRoom() {
     generation++;
+    window.dispatchEvent(new CustomEvent("pixel-mode", {detail:{mode:"clinical"}}));
     clearWire(); stopFrames();
     run = null; events = []; requests = new Map(); pending = new Map();
     get("event-list").replaceChildren();
@@ -603,6 +616,7 @@
   }
   function selectRun(id, supplied) {
     const url = new URL(location.href);
+    url.searchParams.delete("demo");
     url.hash = id ? "run=" + encodeURIComponent(id) : "";
     history.replaceState(null, "", url);
     return openRun(id, supplied);
@@ -616,11 +630,13 @@
     const item = cases.find(row => row.id === get("case-select").value);
     const condition = get("condition-select");
     const control = condition.querySelector('option[value="matched_irrelevant"]');
-    control.disabled = item?.control_status !== "matched";
+    control.disabled = !(item?.control_policies || []).includes(get("time-policy").value);
     if (control.disabled && condition.value === control.value) condition.value = "full_history";
     const hint = get("control-hint");
     hint.hidden = !item || !control.disabled;
-    hint.textContent = hint.hidden ? "" : "等长无关病史暂不可用。" + (controlReasons[item.control_status] || "此病例尚无可用的对照匹配。");
+    hint.hidden = !item;
+    hint.textContent = item ? (item.exploratory ? "探索候选尚未完成核验，可能仍因证据不足而弃答。" + (item.original_case ? "该候选与原 " + item.original_case + " 是同一次就诊。" : "") : "") + (!control.disabled ? "" : "等长无关病史暂不可用。" + (controlReasons[item.control_status] || "此病例尚无可用的对照匹配。")) : "";
+    hint.hidden = !hint.textContent;
   }
   async function setup() {
     resetRoom();
@@ -633,16 +649,24 @@
       startup("未能连接本机诊室服务。启动服务后，从下方链接进入。");
       return;
     }
-    get("skill-link").hidden = false; get("lobby").hidden = false;
+    get("skill-link").hidden = run?.status === "annotation_archived"; get("lobby").hidden = false;
     const cases = catalog.status === "fulfilled" ? catalog.value.cases : [];
     const select = get("case-select");
-    for (const item of cases) select.add(new Option(item.id + (item.pathway ? " · " + item.pathway : ""), item.id));
+    for (const [label, exploratory] of [["探索候选 · 尚未核验", true], ["原抽样就诊", false]]) {
+      const group = document.createElement("optgroup"); group.label = label;
+      for (const item of cases.filter(row => Boolean(row.exploratory) === exploratory)) {
+        group.append(new Option(item.id + (item.original_case ? "（同 " + item.original_case + "）" : "") + (item.pathway ? " · " + item.pathway : ""), item.id));
+      }
+      if (group.children.length) select.append(group);
+    }
     select.disabled = get("create-run").disabled = !cases.length;
     if (!cases.length) select.add(new Option("暂无可用真实就诊", ""));
     select.addEventListener("change", () => updateConditions(cases));
+    get("time-policy").addEventListener("change", () => updateConditions(cases));
     updateConditions(cases);
     if (history.status === "fulfilled") runs = history.value.runs;
     updateRunOptions();
+    if (run?.status === "annotation_archived") return;
     const id = idFromLocation();
     if (id) await openRun(id);
     if (catalog.status === "rejected") notice("无法读取本机病例目录 · " + catalog.reason.message);
@@ -658,7 +682,7 @@
     get("create-run").disabled = true; notice();
     try {
       const detail = await api("/api/runs", {method:"POST", headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({case_id:get("case-select").value, condition:get("condition-select").value})});
+        body:JSON.stringify({case_id:get("case-select").value, condition:get("condition-select").value, time_policy:get("time-policy").value})});
       if (generation === token) await selectRun(detail.run.id, detail);
       else if (!runs.some(item => item.id === detail.run.id)) { runs.unshift(detail.run); updateRunOptions(); }
     } catch (error) {
@@ -714,11 +738,35 @@
     });
   }
   window.addEventListener("hashchange", () => {
-    if (local && idFromLocation() !== (run?.id || "")) openRun(idFromLocation());
+    if (local && !(new URLSearchParams(location.search).has("demo") && !idFromLocation()) && idFromLocation() !== (run?.id || "")) openRun(idFromLocation());
   });
   window.addEventListener("pagehide", () => { savePosition(); clearWire(); });
   window.addEventListener("pageshow", event => {
     if (event.persisted && run && !terminal(run.status)) watch(generation);
   });
-  setup();
+  window.loadAnnotationDemo = payload => {
+    resetRoom(); notice();
+    run = {id:payload.run.id, case_id:"S09 / S10 / PE-R036", status:"annotation_archived", condition:"full_history", client_name:"标注 agent · 已封存"};
+    text("page-title", "真实 agent 演示回看");
+    document.title = "真实 agent 演示 · 像素医院";
+    text("run-state", "已封存 · 标注工作流"); get("run-state").dataset.status="annotation_archived";
+    get("lobby-intro").hidden=true;
+    text("ward-context", "真实 Codex 标注 agent · CLI工具 · 三个病例 · 回看已完成执行，非当前直播");
+    get("ward-context").hidden=false;get("skill-link").hidden=true;
+    window.setClinicianIdentity?.("标注 agent");
+    ingest(payload.events,false);
+    text("finish-title", "真实标注输出已封存");
+    text("finish-summary", payload.events.length+" 次实际工具调用 · 不含模拟握手或提交事件 · 返回时刻和耗时未记录");
+    get("run-finish").hidden=false;get("run-finish").dataset.status="annotation_archived";
+    show(0);
+    window.dispatchEvent(new CustomEvent("pixel-mode", {detail:{mode:"annotation"}}));
+  };
+  window.seekAnnotationEvidence = (caseId,evidenceId) => {
+    if(run?.status!=="annotation_archived") return false;
+    const index=events.findIndex(e=>e.case_id===caseId && e.tool==="read_record" && e.result?.record?.evidence_id===evidenceId);
+    if(index<0)return false;seek(index);get("ward").scrollIntoView({block:"start"});return true;
+  };
+  window.pixelWorkbenchReady = setup();
+  // resetRoom runs before setup first awaits; archive replay does not depend on clinical catalogue.
+  window.pixelWorkbenchShellReady = Promise.resolve();
 })();

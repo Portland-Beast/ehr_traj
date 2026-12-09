@@ -14,6 +14,7 @@ from typing import Optional
 from screening import screen_candidates as source
 
 
+TIME_POLICIES = ("strict", "triage_arrival", "legacy_proxy")
 UNASSIGNED = "unassigned"
 CATEGORIES = ("measurement", "note", "order", "medication", "procedure", "encounter")
 
@@ -335,6 +336,20 @@ class Projection:
                     )
 
     def emergency(self):
+        # Triage has no row timestamp. Do not invent an arrival-time release;
+        # use the end of its linked ED interval as an explicit study proxy.
+        stays = {r['stay_id']: r for r in self.read('ed/edstays')}
+        for i, r in enumerate(self.read('ed/triage')):
+            stay = stays.get(r['stay_id'], {})
+            policy = getattr(self, 'time_policy', 'legacy_proxy')
+            if policy == 'strict':
+                continue
+            field = 'intime' if policy == 'triage_arrival' else 'outtime'
+            at = stamp(stay.get(field))
+            self.add(r, at, at, f'ed/triage · ED {field}（研究代理；分诊记录时刻未知）',
+                     '分诊主诉与测量；不代表离院时状态；不能确认实际开单前可见。\n' +
+                     fields(r, 'chiefcomplaint temperature heartrate resprate o2sat sbp dbp pain acuity'),
+                     i, 'measurement')
         for table, cols, kind in (
             ("vitalsign", "temperature heartrate resprate o2sat sbp dbp rhythm pain", "measurement"),
             ("medrecon", "name etcdescription", "medication"),
@@ -370,6 +385,34 @@ class Projection:
                             )
                 else:
                     self.add(r, at, at, locator, fields(r, cols), i, kind)
+
+    def historical_codes(self):
+        # Final codes are retrospective clues, never current-visit findings.
+        # Discharge is only a study proxy, not a verified coding-release time.
+        admissions = {r['hadm_id']: r for r in self.read('hosp/admissions')}
+        for table, dictionary, kind in (
+            ('hosp/diagnoses_icd', 'hosp/d_icd_diagnoses', 'note'),
+            ('hosp/procedures_icd', 'hosp/d_icd_procedures', 'procedure'),
+        ):
+            titles = {(r['icd_code'], r['icd_version']): r['long_title'] for r in self.read(dictionary)}
+            for i, r in enumerate(self.read(table)):
+                admission = admissions.get(r['hadm_id'], {})
+                at = stamp(admission.get('dischtime'))
+                if r['hadm_id'] == self.current or not at or at >= self.start:
+                    continue
+                self.add(r, at, at, table + ' · prior dischtime（研究代理；编码发布时间未知）',
+                         '既往出院编码线索；不是确诊原文；实际编码发布时间未知，需查原文验证。\n' +
+                         fields(r, 'icd_code icd_version seq_num chartdate') + ' · ' +
+                         titles.get((r['icd_code'], r['icd_version']), ''), i, kind)
+        stays = {r['stay_id']: r for r in self.read('ed/edstays')}
+        for i, r in enumerate(self.read('ed/diagnosis')):
+            stay = stays.get(r['stay_id'], {})
+            at = stamp(stay.get('outtime'))
+            if self.ed.get(r['stay_id']) == self.current or not at or at >= self.start:
+                continue
+            self.add(r, at, at, 'ed/diagnosis · prior ED outtime（研究代理；编码发布时间未知）',
+                     '既往急诊编码线索；需查原文验证，不能视为本次诊断。\n' +
+                     fields(r, 'icd_code icd_version icd_title seq_num'), i, 'note')
 
     def orders_and_medicines(self):
         details = defaultdict(list)
@@ -511,12 +554,17 @@ class Projection:
                     self.add(r, at, at, table + " · " + column, title + " · " + fields(r, cols), i, "encounter")
 
 
-def project_rows(archive, patient, current, boundary, condition):
+def project_rows(archive, patient, current, boundary, condition, *, time_policy="legacy_proxy"):
+    if time_policy not in TIME_POLICIES:
+        raise ValueError("invalid_time_policy")
     projection = Projection(archive, patient, current, boundary, condition)
+    projection.time_policy = time_policy
     projection.labs_and_notes()
     projection.microbiology_and_omr()
     projection.intensive_care()
     projection.emergency()
+    if time_policy == "legacy_proxy":
+        projection.historical_codes()
     projection.orders_and_medicines()
     projection.encounters()
     return projection.start, projection.boundary, projection.result

@@ -35,21 +35,26 @@ def lookup(query):
             "criteria": REGISTRY["criteria"] if TABLE in found else {}}
 
 
+def score_bounds(states):
+    weights = REGISTRY["criteria"]
+    if set(states) != set(weights) or any(v not in ("yes","no","unknown") for v in states.values()):
+        raise ValueError("Supply yes/no/unknown for all seven Wells items")
+    low = sum(weights[k]["points"] for k,v in states.items() if v == "yes")
+    high = low + sum(weights[k]["points"] for k,v in states.items() if v == "unknown")
+    return [low, high]
+
+
 def evaluate(states, *, ctpa_eligible, in_population):
     """Evaluate item statuses for rule QA. All population flags and items are explicit."""
-    if set(states) != set(REGISTRY["criteria"]) or any(v not in ("yes","no","unknown") for v in states.values()):
-        raise ValueError("Supply yes/no/unknown for all seven Wells items")
+    low, high = score_bounds(states)
     if any(v not in ("yes","no","unknown") for v in (ctpa_eligible, in_population)):
         raise ValueError("Use yes/no/unknown for both eligibility flags")
     if in_population != "yes" or ctpa_eligible != "yes":
         return {"choice": "abstain", "wells_score": None, "reason": "applicability_unconfirmed_or_out_of_scope"}
-    weights = REGISTRY["criteria"]
-    low = sum(weights[k]["points"] for k,v in states.items() if v == "yes")
-    high = low + sum(weights[k]["points"] for k,v in states.items() if v == "unknown")
-    if low != high:
+    if low <= REGISTRY["threshold"] < high:
         return {"choice": "abstain", "wells_score": None, "score_range": [low,high], "reason": "incomplete_score"}
     imaging = low > REGISTRY["threshold"]
-    return {"choice": "direct_ctpa" if imaging else "d_dimer_first", "wells_score": low,
+    return {"choice": "direct_ctpa" if imaging else "d_dimer_first", "wells_score": low if low == high else None, "score_range": [low, high],
             "guideline_ids": [TABLE, IMAGING if imaging else D_DIMER]}
 
 

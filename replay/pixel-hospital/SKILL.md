@@ -16,3 +16,7 @@ description: 通过像素医院为指定真实 MIMIC 就诊提供的 MCP，在�
 用 `lookup_guidance` 获取本研究固定版 NICE NG158 的条目和引用 ID。必要时查阅随包提供的[离线指南索引](ng158.json)。只根据能确认在决策前可见的证据解释各项 Wells 条件。无法判断的条目保留为未知。
 
 通过 `submit_answer` 提交有证据支持的选择，引用本场实际查到的记录和指南。信息不足时可用 `{"choice":"abstain"}`，可在 `reason` 中说明最关键的缺口。收到 `received: true` 表示提交已保存，本场结束。
+
+对长文书，可传入 `read_record` 的 `find` 字段定位原文，使用 `next_match_offset` 查下一处。引用时给出证据编号及支持结论的片段位置。严格时间策略排除缺发布时间的分诊与既往编码，triage_arrival 是单列的敏感性假设。按固定指南的七个条目标注 yes、no、unknown，向 submit_answer 提交 wells_items、in_population 和 ctpa_eligible。服务端按已知项与未知项计算上下界；适用性已确认且区间完全落在同一分支时允许选检查。若跨阈值，指出会改变选择的条目并记录 gap_reason。已精确核实的分数仍可用 wells_score 提交。
+
+逐项提交时，yes 和 no 各须附 item_evidence，例如 `{"prior_dvt_or_pe":[{"id":"H01-E0001","start":120,"end":180}]}`。使用本场实际返回的编号与字符区间，并将编号列入 evidence_ids。短测量可引用完整显示的预览；长文书可引用已读到的原文区间。

@@ -1,5 +1,11 @@
 # ECE449 · 纵向病历与疑似肺栓塞检查决策
 
+## Expected Progress 真实数据成果入口（2026-12-09）
+
+本轮新增可复现的真实患者轨迹构建、带审计日志的标注 agent 工具和阶段报告生成器。[构建与运行说明](docs/expected-progress.md) · [本地阶段报告](local_work/checkpoint/index.html) · [S11 完整轨迹](local_work/checkpoint/trajectories/S11/index.html)。真实逐例材料仅在已恢复原始包及本地产物的授权设备上可用，不随 Git 分发。
+
+阶段节点与正式评分题分开：研究范围仍是疑似 PE 的下一项检查，首次目标医嘱、完整参考分支及双人临床共识尚待核验。真实标注工作流不等于已完成四个 agent 的正式历史对照实验。
+
 研究问题是：面对同一次疑似肺栓塞（PE）就诊，agent 能否从既往就诊中找回深静脉血栓（DVT）或 PE 的证据，并据此在先查 D-dimer 和直接做 CTPA 之间作出选择？
 
 ## 2026 年 12 月 1 日进度

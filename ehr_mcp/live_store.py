@@ -9,6 +9,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
+from .history_sources import TIME_POLICIES
+
 
 DEFAULT_DB = Path(__file__).resolve().parents[1] / "local_work" / "live" / "runs.sqlite3"
 # Hold the advisory lock for the lifetime of the MCP process even if it creates
@@ -45,6 +47,9 @@ class Store:
                     status TEXT NOT NULL, client_name TEXT, created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS run_policies (
+                    run_id TEXT PRIMARY KEY REFERENCES runs(id), time_policy TEXT NOT NULL
+                );
                 CREATE TABLE IF NOT EXISTS events (
                     run_id TEXT NOT NULL REFERENCES runs(id), seq INTEGER NOT NULL,
                     type TEXT NOT NULL, call_id TEXT, tool TEXT, data TEXT NOT NULL, at TEXT NOT NULL,
@@ -70,7 +75,7 @@ class Store:
 
     @staticmethod
     def _run(db, run_id):
-        row = db.execute("SELECT * FROM runs WHERE id=?", (run_id,)).fetchone()
+        row = db.execute("SELECT runs.*, COALESCE(p.time_policy, 'legacy_proxy') AS time_policy FROM runs LEFT JOIN run_policies p ON runs.id=p.run_id WHERE runs.id=?", (run_id,)).fetchone()
         if row is None:
             raise KeyError("unknown run")
         return dict(row, run_id=row["id"])
@@ -84,12 +89,15 @@ class Store:
         """, (run_id, kind, call_id, tool, json.dumps(fields, ensure_ascii=False, allow_nan=False), at, run_id))
         db.execute("UPDATE runs SET updated_at=? WHERE id=?", (at, run_id))
 
-    def create_run(self, case_id, condition):
+    def create_run(self, case_id, condition, time_policy="strict"):
+        if time_policy not in TIME_POLICIES:
+            raise ValueError("invalid_time_policy")
         run_id = uuid4().hex
         with self._write() as db:
             at = timestamp()
             db.execute("INSERT INTO runs VALUES (?, ?, ?, 'waiting', NULL, ?, ?)",
                        (run_id, case_id, condition, at, at))
+            db.execute("INSERT INTO run_policies VALUES (?, ?)", (run_id, time_policy))
             return self._run(db, run_id)
 
     def _lock_path(self, run_id):
@@ -127,7 +135,7 @@ class Store:
 
     def list_runs(self):
         with closing(self._open()) as db:
-            rows = [dict(row, run_id=row["id"]) for row in db.execute("SELECT * FROM runs ORDER BY rowid DESC")]
+            rows = [dict(row, run_id=row["id"]) for row in db.execute("SELECT runs.*, COALESCE(p.time_policy, 'legacy_proxy') AS time_policy FROM runs LEFT JOIN run_policies p ON runs.id=p.run_id ORDER BY runs.rowid DESC")]
         return [self._recover_if_abandoned(row) for row in rows]
 
     def events(self, run_id, after=0):

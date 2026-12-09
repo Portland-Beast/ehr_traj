@@ -10,7 +10,7 @@ from zipfile import BadZipFile, ZipFile
 
 from jsonschema import Draft202012Validator
 
-from guidance.pe_wells import lookup
+from guidance.pe_wells import REGISTRY, evaluate, lookup, score_bounds
 from screening import screen_candidates as source
 from .history_control import match_control, review_available
 from .history_sources import CATEGORIES, UNASSIGNED, project_rows
@@ -41,8 +41,8 @@ TOOLS = [
     tool("search_history", "Search the assigned history, optionally restricted to one visit_id. " + SEARCH_HELP,
          {**FILTERS, "visit_id": QUERY}, required=["query"]),
     tool("read_record", "Open one visible evidence_id, including original de-identified report text or a measurement with "
-         "its value, unit and times. offset and limit count Unicode characters (default 4000, max 8000); follow next_offset.",
-         {"evidence_id": QUERY, "offset": PAGE["offset"], "limit": {"type":"integer","minimum":1,"maximum":8000}},
+         "its value, unit and times. Pass find to locate the next literal phrase after offset with context. offset and limit count Unicode characters (default 4000, max 8000); follow next_offset.",
+         {"evidence_id": QUERY, "find": QUERY, "offset": PAGE["offset"], "limit": {"type":"integer","minimum":1,"maximum":8000}},
          required=["evidence_id"]),
     tool("lookup_guidance", "Look up offline NG158 passages by citation, condition or topic.", {"query": QUERY}, required=["query"]),
     tool("advance_time", "Advance the relative clock by whole minutes or to the observation boundary. At the boundary "
@@ -55,9 +55,19 @@ TOOLS = [
          {"choice": {"enum": ["d_dimer_first", "direct_ctpa", "abstain"]},
           "evidence_ids": CITATIONS, "guideline_ids": CITATIONS,
           "reason": {"type": "string", "minLength": 1, "maxLength": 1200},
+          "wells_items": {"type": "object", "required": list(REGISTRY["criteria"]), "additionalProperties": False,
+                          "properties": {k: {"enum": ["yes","no","unknown"]} for k in REGISTRY["criteria"]}},
+          "item_evidence": {"type": "object", "additionalProperties": False,
+                            "properties": {k: {"type":"array","minItems":1,"maxItems":20,"items":{
+                                "type":"object","additionalProperties":False,"required":["id","start","end"],
+                                "properties":{"id":QUERY,"start":PAGE["offset"],"end":PAGE["offset"]}}}
+                                for k in REGISTRY["criteria"]}},
+          "in_population": {"enum": ["yes","no","unknown"]}, "ctpa_eligible": {"enum": ["yes","no","unknown"]},
+          "gap_reason": {"enum": ["order_time","current_assessment","history","eligibility","retrieval","time_uncertain"]},
           "wells_score": {"type": "number", "minimum": 0, "maximum": 12.5}},
          required=["choice"], **{"if": {"properties": {"choice": {"enum": ["d_dimer_first", "direct_ctpa"]}}},
-         "then": {"required": ["evidence_ids", "guideline_ids", "wells_score"],
+         "then": {"required": ["evidence_ids", "guideline_ids"],
+                  "anyOf": [{"required": ["wells_score"]}, {"required": ["wells_items","in_population","ctpa_eligible"]}],
                   "properties": {"evidence_ids": {"minItems": 1}, "guideline_ids": {"minItems": 1}}}}),
 ]
 VALIDATORS = {t["name"]: Draft202012Validator(t["inputSchema"]) for t in TOOLS}
@@ -103,6 +113,7 @@ class Encounter:
         self.verified = verified
         self.submitted = False
         self.cited_records = set()
+        self.read_spans = defaultdict(list)
         self.cited_passages = set()
         self.by_id = {}
         self.scopes = {True: [], False: []}
@@ -131,6 +142,8 @@ class Encounter:
             data = {"evidence_id": evidence_id, "visit_id": visit, "event_at": rel(row.when, start),
                     "available_at": rel(row.released, start), "source_locator": row.source,
                     "category": row.category, "text": row.text, "text_length": len(row.text)}
+            if "研究代理" in row.source:
+                data.update(time_basis="study_proxy", documented_event_at=None, documented_available_at=None)
             if row.stored_at is not None:
                 data["stored_at"] = rel(row.stored_at, start)
             if row.measurement:
@@ -189,6 +202,8 @@ class Encounter:
         offset, limit = args.get("offset", 0), args.get("limit", 16)
         chunk = self.cache_rows[offset:offset + limit]
         self.cited_records.update(r["evidence_id"] for r in chunk)
+        for record in chunk:
+            self.read_spans[record["evidence_id"]].append((0, min(240,record["text_length"])))
         end = offset + len(chunk)
         return {"records": [dict(r, text=r["text"][:240]) for r in chunk], "total": len(self.cache_rows),
                 "next_offset": end if end < len(self.cache_rows) else None}
@@ -199,6 +214,17 @@ class Encounter:
             raise Denied("record_not_visible")
         record = entry[2]
         offset, limit = args.get("offset", 0), args.get("limit", 4000)
+        match_span = {}
+        if "find" in args:
+            term = args["find"].strip()
+            if not term:
+                raise Denied("empty_query")
+            match = re.compile(re.escape(term), re.IGNORECASE).search(record["text"], offset)
+            if not match:
+                return {"found": False, "total_chars": record["text_length"], "next_offset": None}
+            offset = max(0, match.start() - min(200, max(0, (limit - len(term)) // 2)))
+            match_span = {"found": True, "match_start": match.start(), "match_end": match.end(),
+                          "next_match_offset": match.end()}
         text = record["text"][offset:offset + limit]
         end = offset + len(text)
         evidence_id = record["evidence_id"]
@@ -209,8 +235,9 @@ class Encounter:
         addenda = [child for child in self.addenda.get(evidence_id, ()) if self.by_id[child][0] <= self.now]
         if addenda:
             detail["addendum_evidence_ids"] = addenda
+        self.read_spans[evidence_id].append((offset,end))
         self.cited_records.add(evidence_id)
-        return {"record": detail, "offset": offset, "total_chars": record["text_length"],
+        return {**match_span, "record": detail, "offset": offset, "total_chars": record["text_length"],
                 "next_offset": end if end < record["text_length"] else None}
 
     def call(self, name, args):
@@ -223,7 +250,7 @@ class Encounter:
         if name == "read_current":
             result = self.search(True, args)
             end = rel(self.boundary, self.start)
-            result.update(target_visit_id="current", observation_end=end, first_order_at=end if self.verified else None,
+            result.update(time_policy=getattr(self,"time_policy","legacy_proxy"), projection_version="pe-live-2", study_status="exploratory_unreviewed" if getattr(self, "exploratory", False) else "screening_unreviewed", target_visit_id="current", observation_end=end, first_order_at=end if self.verified else None,
                           boundary_basis="verified_target_order" if self.verified else "screening_proxy",
                           clock_basis="以已核验的首次目标医嘱为截止。" if self.verified else
                           "以首次可定位的筛查检查为研究代理边界。实际首次目标医嘱时间未知。")
@@ -257,10 +284,39 @@ class Encounter:
                 raise Denied("guidance_not_retrieved")
             if "wells_score" in args and not math.isfinite(args["wells_score"]):
                 raise Denied("invalid_arguments")
+            assessment = {}
+            if "wells_items" in args:
+                states = args["wells_items"]
+                low, high = score_bounds(states)
+                assessment["score_range"] = [low, high]
+                item_evidence = args.get("item_evidence", {})
+                cited = set(args.get("evidence_ids", []))
+                for key, state in states.items():
+                    if state != "unknown" and not item_evidence.get(key):
+                        raise Denied("missing_item_evidence")
+                    for span in item_evidence.get(key, []):
+                        if span["id"] not in cited or not any(
+                            start <= span["start"] < span["end"] <= end
+                            for start,end in self.read_spans.get(span["id"], ())
+                        ):
+                            raise Denied("unread_evidence_span")
+                if "wells_score" in args and (low != high or args["wells_score"] != low):
+                    raise Denied("inconsistent_score")
+                decision = evaluate(states, ctpa_eligible=args.get("ctpa_eligible","unknown"),
+                                    in_population=args.get("in_population","unknown"))
+                if args["choice"] != "abstain" and args["choice"] != decision["choice"]:
+                    raise Denied("unsupported_branch")
+            if "item_evidence" in args and "wells_items" not in args:
+                raise Denied("invalid_arguments")
+            if args["choice"] != "abstain" and any(args.get(k,"yes") != "yes" for k in ("in_population","ctpa_eligible")):
+                raise Denied("unsupported_branch")
+            if "wells_score" in args and args["choice"] != "abstain":
+                if (args["wells_score"] > REGISTRY["threshold"]) != (args["choice"] == "direct_ctpa"):
+                    raise Denied("unsupported_branch")
             if "reason" in args and not args["reason"].strip():
                 raise Denied("invalid_arguments")
             self.submitted = True
-            result = {"received": True}
+            result = {"received": True, **assessment}
         return {"sim_time": self.clock(), **result}
 
 
@@ -268,29 +324,52 @@ class ControlUnavailable(ValueError):
     pass
 
 
-def project(archive, patient, current, boundary, condition, *, case_id=None, verified=False):
+def project(archive, patient, current, boundary, condition, *, case_id=None, verified=False, time_policy="legacy_proxy"):
     if condition not in CONDITIONS:
         raise ValueError("invalid_assignment")
     mode = "full_history" if condition == "matched_irrelevant" else condition
-    start, end, rows = project_rows(archive, patient, current, boundary, mode)
+    start, end, rows = project_rows(archive, patient, current, boundary, mode, time_policy=time_policy)
     if condition == "matched_irrelevant":
         match = match_control(case_id, patient, [r for r in rows if r.visit != current], archive, end, current=current)
         if not match.available:
             raise ControlUnavailable(match.status)
         rows = [r for r in rows if r.visit == current] + list(match.rows)
-    return Encounter(start, end, rows, current, verified)
+    encounter = Encounter(start, end, rows, current, verified)
+    encounter.time_policy = time_policy
+    encounter.exploratory = case_id in EXPLORATION_IDS
+    return encounter
+
+
+EXPLORATION_IDS = frozenset({'PE-R006', 'PE-R036', 'PE-R133'})
+
+
+def exploration_items():
+    path = source.ROOT / 'local_work/exploration/cases.json'
+    if not path.is_file():
+        return []
+    data = json.loads(path.read_text())
+    records = data['records']
+    if (data.get('version') != 1 or len(records) != 3
+            or {r['candidate_id'] for r in records} != EXPLORATION_IDS):
+        raise ValueError('invalid_exploration_roster')
+    return records
 
 
 @contextmanager
 def open_assignment(case_id):
-    if not isinstance(case_id, str) or not re.fullmatch(r"S(?:0[1-9]|1[0-8])", case_id):
+    exploratory = isinstance(case_id, str) and case_id in EXPLORATION_IDS
+    if not isinstance(case_id, str) or (not exploratory and not re.fullmatch(r"S(?:0[1-9]|1[0-8])", case_id)):
         raise ValueError("invalid_assignment")
     # Only the locally screened roster can select an archive or observation window.
     screening = json.loads((source.OUT / "screening.json").read_text(encoding="utf-8"))["records"]
     with (source.OUT / "sample.csv").open(encoding="utf-8-sig", newline="") as file:
         sample = list(csv.DictReader(file))
-    item, = [r for r in screening if r["candidate_id"] == case_id]
-    slot, = [r for r in sample if r["candidate_id"] == case_id]
+    if exploratory:
+        item, = [r for r in exploration_items() if r['candidate_id'] == case_id]
+        slot = dict(subject_id=item['patient_key'], visit_key=item['visit_key'])
+    else:
+        item, = [r for r in screening if r["candidate_id"] == case_id]
+        slot, = [r for r in sample if r["candidate_id"] == case_id]
     patient, visit = slot["subject_id"], slot["visit_key"]
     if (patient, visit) != (item["patient_key"], item["visit_key"]) or not re.fullmatch(r"[0-9]+", patient):
         raise ValueError("invalid_assignment")
@@ -320,23 +399,23 @@ def open_assignment(case_id):
         yield archive, patient, visit, boundary, verified
 
 
-def load_case(case_id, condition):
+def load_case(case_id, condition, time_policy="legacy_proxy"):
     if condition not in CONDITIONS:
         raise ValueError("invalid_assignment")
     try:
         with open_assignment(case_id) as (archive, patient, visit, boundary, verified):
-            return project(archive, patient, visit, boundary, condition, case_id=case_id, verified=verified)
+            return project(archive, patient, visit, boundary, condition, case_id=case_id, verified=verified, time_policy=time_policy)
     except ControlUnavailable:
         raise
     except (OSError, ValueError, LookupError, TypeError, StopIteration, EOFError, BadZipFile, csv.Error):
         raise ValueError("local_case_unavailable_or_inconsistent") from None
 
 
-def control_status(case_id):
+def control_status(case_id, time_policy="legacy_proxy"):
     if not review_available(case_id):
         return "review_missing"
     try:
-        load_case(case_id, "matched_irrelevant")
+        load_case(case_id, "matched_irrelevant", time_policy)
     except ControlUnavailable as exc:
         return str(exc)
     except ValueError:

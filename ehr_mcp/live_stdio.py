@@ -45,7 +45,7 @@ class Binding:
         self.store = store
         self.run_id = run_id
         assignment = store.get_run(run_id)
-        self.session = load_case(assignment["case_id"], assignment["condition"])
+        self.session = load_case(assignment["case_id"], assignment["condition"], assignment["time_policy"])
         self.owner = False
         self.terminal = False
         self.attempted = False

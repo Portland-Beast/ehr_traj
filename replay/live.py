@@ -9,13 +9,15 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 from zipfile import ZipFile, ZIP_DEFLATED
 
+from ehr_mcp.history_sources import TIME_POLICIES
 from ehr_mcp.live_store import Store
-from ehr_mcp.live_session import CONDITIONS, control_status
+from ehr_mcp.live_session import CONDITIONS, control_status, exploration_items
 from replay.build_real import OUTPUT, ROOT
+from replay import checkpoint_api
 
 ASSETS = Path(__file__).resolve().parent
 FILES = {"index.html", "records.html", "room.js", "closeup.js", "icons.js", "story.js",
-         "player.js", "style.css", "live.js", "live.css", "README.md"}
+         "player.js", "style.css", "live.js", "live.css", "audit.js", "demo.js", "README.md"}
 MIME = {".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".md": "text/plain"}
 RUN_PATH = re.compile(r"/api/runs/([0-9a-f]{32})(?:/(events|stream))?")
 
@@ -31,8 +33,40 @@ def catalogue():
     pack = json.loads(data[len(prefix):-1])
     if pack.get("version") != 1 or not isinstance(pack.get("cases"), list):
         raise ValueError("请重新生成本地真实病例索引。")
-    return [{"id": case["id"], "pathway": case["pathway"], "control_status": control_status(case["id"])}
-            for case in pack["cases"]]
+    original = [{"id": case["id"], "pathway": case["pathway"], "control_status": control_status(case["id"]),
+                 "control_policies": [policy for policy in TIME_POLICIES if control_status(case["id"], policy) == "matched"],
+                 "exploratory": False} for case in pack["cases"]]
+    extra = [{"id": case['candidate_id'], "pathway": case['entry'], "control_status": "review_missing",
+              "exploratory": True, "original_case": case.get('original_case')}
+             for case in exploration_items()]
+    return extra + original
+
+
+def reassessment():
+    """Expose review aliases and coverage, never patient keys or full EHR text."""
+    folder = ROOT / "local_work/pe-reassessment"
+    summary = json.loads((folder / "summary.json").read_text())
+    candidates = json.loads((folder / "candidates.json").read_text())
+    fields = ("candidate_id", "pathway", "status", "projection_valid", "current_original_notes",
+              "triage_rows", "visible_triage_rows", "historical_code_leads", "prior_vte_screen",
+              "exact_order_candidates", "gaps")
+    rows = [{key: row.get(key) for key in fields} for row in candidates]
+    packets_path = folder / "decision-packets.json"
+    if packets_path.is_file():
+        packets = {p["candidate_id"]: p for p in json.loads(packets_path.read_text())["records"]}
+        for row in rows:
+            p = packets[row["candidate_id"]]
+            row.update(arrival_assumption_visible=p["arrival_assumption_visible"],
+                       pilot_ranges=p.get("score_ranges"), pilot_slot=p["slot"] if "score_ranges" in p else None)
+    rows.sort(key=lambda r: (bool(r["projection_valid"]), r["status"] == "decision_review_required",
+              bool(r["current_original_notes"]), bool(r["visible_triage_rows"]),
+              "未知" not in (r["prior_vte_screen"] or ""), r["current_original_notes"] or 0), reverse=True)
+    roster = catalogue()
+    return {"summary": summary, "candidates": rows,
+            "updated_at": (folder / "summary.json").stat().st_mtime,
+            "live_cases": len(roster),
+            "original_cases": sum(not c['exploratory'] for c in roster),
+            "exploration_cases": sum(c['exploratory'] for c in roster)}
 
 
 def connection_config(run):
@@ -100,15 +134,15 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(self.rfile.read(length))
             cases = catalogue()
             if (not isinstance(data, dict) or data.get("case_id") not in [c["id"] for c in cases]
-                    or data.get("condition") not in CONDITIONS):
+                    or data.get("condition") not in CONDITIONS or data.get("time_policy","strict") not in TIME_POLICIES):
                 raise ValueError()
             selected = next(c for c in cases if c["id"] == data["case_id"])
-            if data["condition"] == "matched_irrelevant" and selected["control_status"] != "matched":
+            if data["condition"] == "matched_irrelevant" and data.get("time_policy","strict") not in selected.get("control_policies", []):
                 return self.send_json(409, {"error": "这次就诊尚无通过核验的同患者等长无关病史。",
                                             "control_status": selected["control_status"]})
         except (ValueError, TypeError, KeyError):
             return self.send_json(400, {"error": "请选择本机已核验的就诊及病史条件。"})
-        run = self.server.store.create_run(data["case_id"], data["condition"])
+        run = self.server.store.create_run(data["case_id"], data["condition"], data.get("time_policy","strict"))
         self.send_json(201, {"run": run, "config": connection_config(run)})
 
     def do_GET(self):
@@ -117,8 +151,21 @@ class Handler(BaseHTTPRequestHandler):
         url = urlsplit(self.path)
         path = url.path
         try:
+            if path == "/api/demo":
+                return self.send_json(200, checkpoint_api.summary())
+            if path == "/api/demo/events":
+                return self.send_json(200, checkpoint_api.events())
+            if path.startswith("/api/demo/trajectory/"):
+                return self.send_json(200, checkpoint_api.trajectory(path.removeprefix("/api/demo/trajectory/")))
+            if path == "/api/demo/record":
+                params=parse_qs(url.query)
+                if set(params)!={"case","source_ref"} or any(len(v)!=1 for v in params.values()):
+                    return self.send_json(400, {"error":"请指定唯一病例和来源记录。"})
+                return self.send_json(200, checkpoint_api.record(params['case'][0],params['source_ref'][0]))
             if path == "/api/cases":
                 return self.send_json(200, {"cases": catalogue()})
+            if path == "/api/reassessment":
+                return self.send_json(200, reassessment())
             if path == "/api/skill.zip":
                 return self.send_bytes(200, skill_archive(), "application/zip", "pixel-hospital.zip")
             if path == "/api/runs":
