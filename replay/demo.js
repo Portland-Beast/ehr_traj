@@ -35,11 +35,54 @@
     const journeys=el('div',null,'demo-actions');for(const t of data.trajectories){const b=el('button',t.case_id+' 全部'+t.encounters+'次就诊','quiet-button');b.type='button';b.onclick=()=>trajectory(t.case_id);journeys.append(b);}get('demo-nodes').append(journeys);
     if(data.agent_output){const d=el('details');d.append(el('summary','查看模型原始结构化输出（封存版）'));d.addEventListener('toggle',()=>{if(d.open&&d.childElementCount===1)d.append(el('pre',JSON.stringify(data.agent_output,null,2)));});get('demo-nodes').append(d);}
   }
-  async function loadDemo(scroll=true){
-    if(!summary)return;const token=++loadToken;get('demo-start').disabled=true;get('demo-status').textContent='正在读取真实调用日志…';
-    try{await window.pixelWorkbenchShellReady;const data=await api('/api/demo/events');if(token!==loadToken)return;window.loadAnnotationDemo({run:summary.run,events:data.events});mode='annotation';get('demo-results').hidden=false;const url=new URL(location.href);url.searchParams.set('demo',summary.run.id);url.hash='ward';history.replaceState(null,'',url);get('demo-status').textContent='已加载 '+data.events.length+' 次真实调用。可播放、逐步选择，或在下方节点打开原文与目标就诊。';if(scroll)get('ward').scrollIntoView({block:'start'});}catch(e){if(token===loadToken)get('demo-status').textContent='无法打开演示：'+e.message;}finally{get('demo-start').disabled=false;}
+  async function loadDemo(scroll = true) {
+    if (!summary) return;
+    const token = ++loadToken;
+    get('demo-start').disabled = true;
+    get('demo-status').textContent = '正在读取真实调用日志…';
+    try {
+      await window.pixelWorkbenchShellReady;
+      const data = await api('/api/demo/events');
+      if (token !== loadToken) return;
+      window.loadAnnotationDemo({run: summary.run, events: data.events});
+      mode = 'annotation';
+      get('demo-results').hidden = false;
+      const url = new URL(location.href);
+      url.searchParams.delete('live');
+      url.searchParams.set('demo', summary.run.id);
+      url.hash = 'ward';
+      history.replaceState(null, '', url);
+      get('demo-status').textContent = '已载入本次阶段展示的封存运行，共 ' + data.events.length + ' 次真实调用。可查看日志和对应证据。';
+      if (scroll) get('ward').scrollIntoView({block: 'start'});
+    } catch (error) {
+      if (token === loadToken) get('demo-status').textContent = '无法打开演示：' + error.message;
+    } finally {
+      get('demo-start').disabled = false;
+    }
   }
   window.addEventListener('pixel-mode',e=>{mode=e.detail.mode;if(mode==='clinical'){loadToken++;viewToken++;get('demo-results').hidden=true;get('demo-trajectory').hidden=true;get('demo-record').hidden=true;}else get('demo-results').hidden=false;});
   get('demo-start').onclick=()=>loadDemo();get('demo-close-trajectory').onclick=()=>{viewToken++;get('demo-trajectory').hidden=true;};
-  (async()=>{if(!local){get('demo-status').textContent='请启动本机诊室服务，再从 http://127.0.0.1:8765/ 打开真实演示。';return;}await window.pixelWorkbenchShellReady;try{summary=await api('/api/demo');render(summary);get('demo-start').disabled=false;const requested=new URL(location.href).searchParams.get('demo');if(requested){if(requested!==summary.run.id){get('demo-status').textContent='未找到指定的真实演示运行。';return;}await loadDemo(false);}}catch(e){get('demo-status').textContent='真实演示暂不可用：'+e.message;}})();
+  async function setupDemo() {
+    if (!local) {
+      get('demo-status').textContent = '请启动本机诊室服务，再从 http://127.0.0.1:8765/ 打开真实演示。';
+      return;
+    }
+    await window.pixelWorkbenchShellReady;
+    try {
+      summary = await api('/api/demo');
+      render(summary);
+      get('demo-start').disabled = false;
+      const params = new URLSearchParams(location.search);
+      const requested = params.get('demo');
+      if (requested !== null && requested !== summary.run.id) {
+        get('demo-status').textContent = '未找到指定的真实演示运行。';
+        return;
+      }
+      if (requested || params.get('live') !== '1') await loadDemo(false);
+    } catch (error) {
+      get('demo-status').textContent = '真实演示暂不可用：' + error.message;
+    }
+  }
+
+  setupDemo();
 })();

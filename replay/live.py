@@ -56,8 +56,7 @@ def reassessment():
         packets = {p["candidate_id"]: p for p in json.loads(packets_path.read_text())["records"]}
         for row in rows:
             p = packets[row["candidate_id"]]
-            row.update(arrival_assumption_visible=p["arrival_assumption_visible"],
-                       pilot_ranges=p.get("score_ranges"), pilot_slot=p["slot"] if "score_ranges" in p else None)
+            row["arrival_assumption_visible"] = p["arrival_assumption_visible"]
     rows.sort(key=lambda r: (bool(r["projection_valid"]), r["status"] == "decision_review_required",
               bool(r["current_original_notes"]), bool(r["visible_triage_rows"]),
               "未知" not in (r["prior_vte_screen"] or ""), r["current_original_notes"] or 0), reverse=True)

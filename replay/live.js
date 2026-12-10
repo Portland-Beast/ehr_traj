@@ -45,6 +45,8 @@
     return Number.isNaN(date.valueOf()) ? "" : date.toLocaleTimeString("zh-CN", {hour12:false});
   };
   const runPath = run => "/api/runs/" + encodeURIComponent(run.id);
+  const pageParams = new URLSearchParams(location.search);
+  const liveMode = pageParams.get("live") === "1" && !pageParams.has("demo");
   let run = null, runs = [], events = [], pending = new Map(), requests = new Map();
   let selected = -1, following = false, playing = false, generation = 0;
   let lastShownAt = 0;
@@ -426,8 +428,10 @@
     text("event-meta", meta);
     let title, summary, view, presence = "waiting";
     if (!event) {
-      title = run ? "等待模型连接" : "等待接诊";
-      summary = run ? "模型完成 MCP 初始化后，医生才会进入观察室。" : "创建会话，或打开已有会话查看记录。";
+      title = run ? "等待模型连接" : liveMode ? "等待接诊" : "等待载入";
+      summary = run ? "模型完成 MCP 初始化后，医生才会进入观察室。" : liveMode
+        ? "创建会话，或打开已有会话查看记录。"
+        : "载入封存运行后可查看工具调用。";
     } else if (phase === "connected") {
       title = lifecycleTitles[phase]; presence = "idle";
       summary = (event.client_name || "MCP 客户端") + " 已完成初始化，等待下一次工具请求。";
@@ -573,14 +577,16 @@
     run = null; events = []; requests = new Map(); pending = new Map();
     get("event-list").replaceChildren();
     get("journal-empty").hidden = false;
-    text("journal-count", "0 条事件"); text("run-state", "待接诊");
+    text("journal-empty", liveMode ? "连接模型后，工具请求和返回会依次出现在这里。" : "载入后可查看真实工具调用。");
+    text("journal-count", "0 条事件"); text("run-state", liveMode ? "待接诊" : "待载入");
     delete get("run-state").dataset.status;
     get("ward-context").hidden = true; text("ward-context", "");
     get("connection").hidden = true; get("connection").open = false;
     window.setClinicianIdentity?.(null);
     get("run-finish").hidden = true;
-    text("page-title", "接诊大厅");
-    document.title = "像素医院 · 实时诊室";
+    text("page-title", liveMode ? "接诊大厅" : "阶段演示");
+    document.title = liveMode ? "像素医院 · 实时诊室" : "像素医院 · 阶段演示";
+    text("lobby-intro", liveMode ? "选择一次真实就诊，或打开已经保存的接诊记录。" : "回看本次阶段展示的封存标注运行。");
     get("lobby-intro").hidden = false;
     text("config", ""); text("copy-state", "");
     get("run-select").value = "";
@@ -644,6 +650,7 @@
       startup("在有病例授权的电脑上，从项目根目录运行服务，然后打开本地诊室。");
       return;
     }
+    if (!liveMode) return;
     const [catalog, history] = await Promise.allSettled([api("/api/cases"), api("/api/runs")]);
     if (catalog.status === "rejected" && history.status === "rejected") {
       startup("未能连接本机诊室服务。启动服务后，从下方链接进入。");
@@ -738,7 +745,7 @@
     });
   }
   window.addEventListener("hashchange", () => {
-    if (local && !(new URLSearchParams(location.search).has("demo") && !idFromLocation()) && idFromLocation() !== (run?.id || "")) openRun(idFromLocation());
+    if (local && liveMode && !new URLSearchParams(location.search).has("demo") && idFromLocation() !== (run?.id || "")) openRun(idFromLocation());
   });
   window.addEventListener("pagehide", () => { savePosition(); clearWire(); });
   window.addEventListener("pageshow", event => {
@@ -751,6 +758,8 @@
     document.title = "真实 agent 演示 · 像素医院";
     text("run-state", "已封存 · 标注工作流"); get("run-state").dataset.status="annotation_archived";
     get("lobby-intro").hidden=true;
+    get("lobby").hidden=true;
+    get("control-hint").hidden=true;
     text("ward-context", "真实 Codex 标注 agent · CLI工具 · 三个病例 · 回看已完成执行，非当前直播");
     get("ward-context").hidden=false;get("skill-link").hidden=true;
     window.setClinicianIdentity?.("标注 agent");

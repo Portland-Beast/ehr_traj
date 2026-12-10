@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="color-scheme" content="dark">
   <meta name="referrer" content="no-referrer">
-  <title>像素医院 · 实时诊室</title>
+  <title>像素医院 · 阶段演示</title>
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="live.css">
 </head>
@@ -13,13 +13,13 @@
   <header class="mast">
     <div class="mast-inner">
       <a class="brand" href="#top"><i class="brand-mark" aria-hidden="true"><b></b></i>像素医院</a>
-      <nav aria-label="医院导航"><a href="#agent-demo">真实 agent 演示</a><a href="#source-review">资料与复查</a><a href="#ward" aria-current="page">实时诊室</a><a href="records.html">病例阅档</a></nav>
+      <nav aria-label="医院导航"><a href="#agent-demo">真实 agent 演示</a><a href="#source-review">资料与复查</a><a href="#ward" aria-current="page">诊室回看</a><a href="records.html">病例阅档</a></nav>
       <span class="source"><i></i>本机工作站</span>
     </div>
   </header>
   <main id="top">
     <div class="intro studio-intro">
-      <div><h1 id="page-title">接诊大厅</h1><p id="lobby-intro">选择一次真实就诊，或打开已经保存的接诊记录。</p><p id="ward-context" hidden></p></div>
+      <div><h1 id="page-title">阶段演示</h1><p id="lobby-intro">回看本次阶段展示的封存标注运行。</p><p id="ward-context" hidden></p></div>
       <a class="skill-link" id="skill-link" href="/api/skill.zip" download hidden><i data-icon="book" aria-hidden="true"></i>下载接诊 Skill</a>
     </div>
 
@@ -105,7 +105,7 @@
       <section class="panel live-detail" aria-labelledby="detail-title">
         <div class="panel-head"><h2 id="detail-title"><i data-icon="file" aria-hidden="true"></i>事件详情</h2><span id="event-phase"></span></div>
         <div class="event-content" aria-live="polite" aria-atomic="false">
-          <p id="event-meta" class="event-meta">诊室待命</p><h3 id="event-title">等待接诊</h3><p id="event-summary">创建会话，或打开已有会话查看记录。</p>
+          <p id="event-meta" class="event-meta">诊室待命</p><h3 id="event-title">等待载入</h3><p id="event-summary">载入封存运行后可查看工具调用。</p>
           <div id="event-data"></div>
         </div>
       </section>

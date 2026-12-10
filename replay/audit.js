@@ -8,10 +8,9 @@
     box.append(node('h3', row.candidate_id + ' · 待核验的证据缺口'));
     box.append(node('p', '既往 VTE：' + row.prior_vte_screen + '。关键词或编码命中不等于确诊。'));
     if ('arrival_assumption_visible' in row) box.append(node('p', '分诊 · 严格策略排除无独立时间戳的记录。假设入急诊时可见：' + (row.arrival_assumption_visible ? '有匹配记录。' : '无可见记录。')));
-    if (row.pilot_ranges) box.append(node('p', row.pilot_slot + ' 技术初核 · Wells 范围：严格 ' + row.pilot_ranges.strict.join('–') + '；分诊敏感性 ' + row.pilot_ranges.triage_arrival.join('–') + '。首单与适用性待独立审核。'));
     const gaps = node('ul', '');
     for (const gap of row.gaps || []) gaps.append(node('li', gap));
-    box.append(gaps, node('p', (['PE-R006','PE-R036','PE-R133'].includes(row.candidate_id) ? '此候选已加入下方探索接诊目录，尚未核验。' : '此编号属于全量复核队列，尚未加入下方接诊目录。') + '当前文书可能只有影像报告；分诊可见数按研究代理时间计算。'));
+    box.append(gaps, node('p', (['PE-R006','PE-R036','PE-R133'].includes(row.candidate_id) ? '此候选已加入实时诊室的探索目录，尚未核验。' : '此编号属于全量复核队列，尚未加入接诊目录。') + '当前文书可能只有影像报告；分诊可见数按研究代理时间计算。'));
   }
   function render() {
     const selected = rows.filter(r => !get('audit-filter').value || r.pathway === get('audit-filter').value);
@@ -37,7 +36,7 @@
         const item = node('div', ''); item.append(node('strong', value), node('span', label)); get('audit-metrics').append(item);
       }
       get('audit-scope').textContent = '全部候选：' + s.with_triage + ' 次有分诊资料，' + s.with_visible_triage + ' 次按代理规则可见；' + s.with_current_original_notes + ' 次有当前原始文书；' + s.with_historical_codes + ' 次有历史编码线索；' + s.invalid_time_windows + ' 次时间窗口异常。具名目标医嘱候选：' + s.with_named_order_candidates + ' 次。';
-      get('audit-status').textContent = '复查结果更新于 ' + new Date(data.updated_at * 1000).toLocaleString('zh-CN', {timeZone: 'Asia/Shanghai'}) + '（北京时间）。接诊目录包含原抽样及新增探索候选；探索候选尚未核验，历史回放保持原样。';
+      get('audit-status').textContent = '复查结果更新于 ' + new Date(data.updated_at * 1000).toLocaleString('zh-CN', {timeZone: 'Asia/Shanghai'}) + '（北京时间）。接诊目录包含原抽样及新增探索候选，探索候选尚待核验。';
       get('audit-content').hidden = false; render();
     } catch (error) {
       get('audit-status').textContent = '复查结果暂不可用，请确认本机服务和复查输出已更新。';

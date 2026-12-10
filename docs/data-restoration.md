@@ -1,6 +1,6 @@
 # 数据恢复与换机
 
-本页保留病例包、筛查资料和旧接诊环境的恢复细节。所有命令均从项目根目录运行。当前阶段成果与运行入口见[项目 README](../README.md)。
+本页说明如何恢复病例包、筛查资料和封存演示。所有命令均从项目根目录运行。当前阶段成果与运行入口见[项目 README](../README.md)。
 
 ## 恢复已封存的真实演示
 
@@ -16,7 +16,7 @@
 
 重新导出轨迹请使用 `--output local_work/trajectory-rebuild` 等独立目录。直接重建到原 `local_work/checkpoint/trajectories/` 会改变归档文件及校验值，影响旧演示；已有封存日志、参考状态和审核记录不应由重建覆盖。
 
-全量来源数据库 `local_work/trajectory/records.sqlite3` 可迁移，或在缺失时通过 `python -m trajectory ingest` 从授权分配包新建；已有数据库拒绝覆盖。探索病例绑定还需要受控的 `local_work/exploration/cases.json`。技术审阅包另依赖 `local_work/pe-reassessment/pilot-review-config.json`；它是私有配置，不能在公共源码中补写真实绑定。
+全量来源数据库 `local_work/trajectory/records.sqlite3` 可迁移，或在缺失时通过 `python -m trajectory ingest` 从授权分配包新建；已有数据库拒绝覆盖。探索病例绑定还需要受控的 `local_work/exploration/cases.json`。
 
 ## 恢复原始病例与实时接诊环境
 
@@ -59,14 +59,12 @@ python3 screening/review_rounds.py
 
 需要新工作簿时，在已安装 `@oai/artifact-tool` 的 Node 环境运行 `node screening/build_workbook.mjs local_work/screening local_work/screening/task1-rebuilt.xlsx`。导出时指定新文件名；生成的「人工复核」页留空，供重新审核。[复现说明](task1-screening.md)
 
-**恢复像素医院。** 放好原始病例包及上述技术筛查结果后，从项目根目录运行下列命令，再打开[本机实时诊室](http://127.0.0.1:8765/)。生成的 `local_work/real-replay/cases.js` 含逐例资料，由 Git 忽略。在另一台获授权电脑上可用相同输入重新生成。
+**恢复像素医院。** 放好原始病例包及上述技术筛查结果后，从项目根目录运行下列命令，再打开[本机实时诊室](http://127.0.0.1:8765/?live=1)。生成的 `local_work/real-replay/cases.js` 含逐例资料，由 Git 忽略。在另一台获授权电脑上可用相同输入重新生成。
 
 ```sh
 python3 -m replay.build_real
 .venv/bin/python -m replay.live
 ```
-
-以往的真实接诊事件保存在 `local_work/live/runs.sqlite3`。如需接着回看，请额外迁移该数据库的一致快照。真实病例、运行日志和逐例截图只在获授权设备之间迁移。[备份与恢复](../replay/README.md)
 
 真实病例 MCP 从本机原始包检索观察边界前已可用的测量和报告全文。新电脑恢复病例包后，新建「完整病史」会话即可使用。若另行准备过等长无关病史对照，其审阅清单和来源归档位于仅本机保存的 `local_work/history-controls/`，也需按原路径迁移。[真实病历工具说明](../ehr_mcp/README.md) · [对照材料](../ehr_mcp/history-control.md)
 

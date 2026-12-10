@@ -136,7 +136,7 @@ async function verifyControls(page, api, base) {
   await selector.selectOption(initial);
 }
 async function verifyOriginalPages(page, api, base, db) {
-  await page.goto(base);
+  await page.goto(base + "/?live=1");
   await page.selectOption("#condition-select", "full_history");
   await page.click("#create-run");
   await page.waitForSelector("#connection[open]");
@@ -228,7 +228,7 @@ async function runQA() {
   check(await page.locator("#startup").isVisible());
   check(!(await page.locator("#lobby").isVisible()));
   stage = "real catalogue, empty ward and local Skill";
-  await page.goto(base);
+  await page.goto(base + "/?live=1");
   await page.waitForSelector("#lobby");
   check(await page.locator("#case-select option").count() > 0 && !await page.locator("#create-run").isDisabled());
   stage = "per-case control availability in UI and HTTP";
@@ -352,11 +352,11 @@ async function runQA() {
   check(await page.locator("#replay-run").isVisible());
   await page.selectOption("#run-select",runID); await numRows(page,completedCount);
   check((await page.locator("#run-state").getAttribute("data-status")) === "completed");
-  await page.goto(base + "/replay/index.html#run=" + runID);
+  await page.goto(base + "/replay/index.html?live=1#run=" + runID);
   await numRows(page,completedCount);
   const fresh = await browser.newContext();
   const reopened = await fresh.newPage();
-  await reopened.goto(base + "/#run=" + runID);
+  await reopened.goto(base + "/?live=1#run=" + runID);
   await numRows(reopened,completedCount);
   check((await reopened.locator(".journal-row[aria-current]").getAttribute("data-index")) === "0");
   await fresh.close();
