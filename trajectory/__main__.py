@@ -1,8 +1,7 @@
-"""Local ingestion, discovery and source inspection. Outputs remain in local_work."""
+"""Local ingestion, trajectory export and source inspection. Outputs remain in local_work."""
 import argparse
 import json
 from .store import DEFAULT_DB, connect, ingest, records, ready
-from .discover import discover
 
 
 def main():
@@ -10,14 +9,12 @@ def main():
     p.add_argument('--db',default=str(DEFAULT_DB))
     sub=p.add_subparsers(dest='command',required=True)
     i=sub.add_parser('ingest');i.add_argument('--source',default='reviewer_03')
-    d=sub.add_parser('discover');d.add_argument('--output',default='local_work/trajectory/candidates.jsonl')
     sub.add_parser('coverage')
     for command in ('build','check'):
         b=sub.add_parser(command); b.add_argument('--case',default='S11'); b.add_argument('--output',default='local_work/checkpoint/trajectories')
     r=sub.add_parser('records');r.add_argument('--patient',required=True);r.add_argument('--source');r.add_argument('--cutoff');r.add_argument('--limit',type=int,default=20)
     a=p.parse_args()
     if a.command=='ingest': result=ingest(a.source,a.db)
-    elif a.command=='discover': result=discover(a.db,a.output)
     elif a.command=='build':
         from .builder import build
         result=build(a.case,a.output)

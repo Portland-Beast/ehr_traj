@@ -6,7 +6,6 @@ No automated eligibility or reference answer is asserted.
 import csv
 import json
 from collections import Counter
-from pathlib import Path
 from datetime import datetime
 from zipfile import ZipFile
 from . import screen_candidates as screen
@@ -23,7 +22,8 @@ def main():
         with ZipFile(screen.PACKS / ('patient-' + candidate['sid'] + '.zip')) as archive:
             item = dict(candidate, candidate_id=f'PE-R{index:03d}')
             review = screen.local_evidence(item, archive)
-            start = datetime.fromisoformat(screen.visit_start(screen.visits_for(archive)[candidate['visit']]))
+            visit = screen.visits_for(archive)[candidate['visit']]
+            start = datetime.fromisoformat(screen.visit_start(visit))
             boundary = datetime.fromisoformat(candidate['first']['time'])
             invalid_window = boundary < start
             if invalid_window:
@@ -33,9 +33,12 @@ def main():
                                                            candidate['first']['time'], 'full_history')
             current = [r for r in projected if r.visit == candidate['visit']]
             history = [r for r in projected if r.visit != candidate['visit']]
-            visits = screen.visits_for(archive)
-            ids = {e['stay_id'] for e in visits[candidate['visit']].ed}
-            triage = [r for r in screen.rows(archive, 'ed/triage') if r['stay_id'] in ids]
+            arrivals = {e['stay_id']: e['intime'] for e in visit.ed}
+            triage = [r for r in screen.rows(archive, 'ed/triage') if r['stay_id'] in arrivals]
+            arrival_assumption_visible = not invalid_window and any(
+                arrivals[row['stay_id']] and datetime.fromisoformat(arrivals[row['stay_id']]) < boundary
+                for row in triage
+            )
             notes = [r for r in current if r.source.startswith(('note/discharge ', 'note/radiology '))]
             codes = [r for r in history if '编码发布时间未知' in r.source]
             gaps = ['首次 PE 目标医嘱及真实截止时间待核', '七项 Wells、适用性及历史影响需逐条核验']
@@ -57,6 +60,7 @@ def main():
                 current_original_notes=len(notes), current_note_sources=dict(Counter(r.source.split(' ·')[0] for r in notes)),
                 triage_rows=len(triage), triage_chiefcomplaints=sum(bool(r['chiefcomplaint']) for r in triage),
                 visible_triage_rows=sum(r.source.startswith('ed/triage ') for r in current),
+                arrival_assumption_visible=arrival_assumption_visible,
                 historical_code_leads=len(codes), history_records=len(history),
                 prior_vte_screen=review['history'], evidence=review['evidence'], gaps=gaps,
                 reference_decision=None, qualified=None))

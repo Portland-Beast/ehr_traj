@@ -5,21 +5,21 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="color-scheme" content="dark">
   <meta name="referrer" content="no-referrer">
-  <title>像素医院 · 阶段演示</title>
+  <title>像素医院 · 实时诊室</title>
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="live.css">
 </head>
 <body>
   <header class="mast">
     <div class="mast-inner">
-      <a class="brand" href="#top"><i class="brand-mark" aria-hidden="true"><b></b></i>像素医院</a>
-      <nav aria-label="医院导航"><a href="#agent-demo">真实 agent 演示</a><a href="#source-review">资料与复查</a><a href="#ward" aria-current="page">诊室回看</a><a href="records.html">病例阅档</a></nav>
+      <a class="brand" href="./"><i class="brand-mark" aria-hidden="true"><b></b></i>像素医院</a>
+      <nav aria-label="医院导航"><a id="home-nav" href="./" aria-current="page">评测</a><a id="replay-nav" href="#replay-entry">回放</a></nav>
       <span class="source"><i></i>本机工作站</span>
     </div>
   </header>
   <main id="top">
     <div class="intro studio-intro">
-      <div><h1 id="page-title">阶段演示</h1><p id="lobby-intro">回看本次阶段展示的封存标注运行。</p><p id="ward-context" hidden></p></div>
+      <div><h1 id="page-title">轨迹评测</h1><p id="lobby-intro">选择评测轨迹，创建会话并连接 agent。</p><p id="ward-context" hidden></p></div>
       <a class="skill-link" id="skill-link" href="/api/skill.zip" download hidden><i data-icon="book" aria-hidden="true"></i>下载接诊 Skill</a>
     </div>
 
@@ -29,43 +29,12 @@
     </section>
     <noscript><p class="startup">请启用 JavaScript 查看诊室和会话记录。</p></noscript>
 
-    <section id="agent-demo" class="panel agent-demo" aria-labelledby="demo-title">
-      <div class="panel-head"><h2 id="demo-title">真实 agent 演示</h2><button id="demo-start" class="quiet-button" type="button" disabled>回看真实执行</button></div>
-      <div class="demo-body"><p id="demo-status" role="status">正在读取已封存的真实运行…</p><div id="demo-metrics" class="audit-metrics"></div>
-        <p class="demo-caution">回看已完成的真实标注执行；原始参数、原文与指南来自实际日志。不是当前直播，也不代表正式临床参考答案。</p>
-        <div id="demo-results" hidden><h3>三个历史相关决策点</h3><div id="demo-nodes"></div></div>
-        <section id="demo-trajectory" class="demo-trajectory" hidden aria-labelledby="demo-trajectory-title"><div class="demo-heading"><h3 id="demo-trajectory-title"></h3><button id="demo-close-trajectory" type="button" class="quiet-button">收起轨迹</button></div><p id="demo-trajectory-status" role="status"></p><nav id="demo-visit-nav" aria-label="该患者的就诊"></nav><div id="demo-visit"></div></section>
-        <section id="demo-record" class="demo-record" hidden aria-labelledby="demo-record-title"><h3 id="demo-record-title">证据原文</h3><div id="demo-record-body"></div></section>
-      </div>
-    </section>
-
-    <section id="source-review" class="panel source-review" aria-labelledby="source-title">
-      <div class="panel-head"><h2 id="source-title">资料接入与 PE 候选复查</h2><button id="refresh-audit" class="quiet-button" type="button">刷新复查结果</button></div>
-      <div class="audit-body"><p id="audit-status" role="status">正在读取本机复查结果…</p>
-        <div id="audit-content" hidden>
-          <div id="audit-metrics" class="audit-metrics"></div>
-          <p id="audit-scope"></p>
-          <ol class="audit-flow"><li>保留完整患者包</li><li>扫描疾病相关事件</li><li>补充分诊与历史编码</li><li>核验决策点与参考答案</li></ol>
-          <p class="audit-caution">已接入分诊主诉、分诊测量及既往诊断／操作编码。分诊使用 ED 离开时间代理，编码使用既往就诊结束时间代理；实际发布时间未知，需核实原文。当前最终诊断不向 agent 开放。候选尚未完成双人核验，不能直接作为正式题集。</p>
-          <details><summary>查看全量候选复核队列</summary>
-            <div class="audit-controls"><label>筛选路径 <select id="audit-filter"><option value="">全部路径</option><option>D-dimer</option><option>疑似直接 CTPA</option><option>其他候选</option><option>胸部 CTA 排假阳性</option></select></label><span id="audit-count"></span></div>
-            <div class="audit-table-wrap"><table class="audit-table"><thead><tr><th>候选</th><th>路径</th><th>当前文书</th><th>分诊：原始／可见</th><th>历史编码线索</th><th>复核状态</th></tr></thead><tbody id="audit-rows"></tbody></table></div>
-            <div id="audit-detail" class="audit-detail" hidden></div>
-          </details>
-        </div>
-      </div>
-    </section>
-
     <section id="lobby" class="panel lobby" aria-label="会话大厅" hidden>
       <form id="new-run">
-        <label for="case-select">接诊就诊<span class="select-wrap"><select id="case-select" required></select></span></label>
-        <label for="condition-select">病史范围<span class="select-wrap"><select id="condition-select" aria-describedby="control-hint"><option value="full_history">完整病史</option><option value="current_only">仅本次就诊</option><option value="matched_irrelevant" disabled>等长无关病史</option></select></span></label>
-        <label for="time-policy">时间策略<span class="select-wrap"><select id="time-policy"><option value="strict">严格 · 分诊和编码发布时间未知时排除</option><option value="triage_arrival">敏感性 · 假设入急诊时分诊已可见</option><option value="legacy_proxy">旧版 · 离院时间代理</option></select></span></label>
+        <label for="case-select">评测轨迹<span class="select-wrap"><select id="case-select" required></select></span></label>
         <button class="create" id="create-run" type="submit">创建会话</button>
       </form>
-      <label class="saved" for="run-select">打开已有会话<span class="select-wrap"><select id="run-select"><option value="">选择会话</option></select></span></label>
     </section>
-    <p id="control-hint" class="notice" role="status" hidden></p>
     <p id="notice" class="notice" role="status" hidden></p>
     <details id="connection" class="panel connection" hidden>
       <summary><span><i data-icon="signal" aria-hidden="true"></i>本场 MCP 接入配置</span><span class="chevron"></span></summary>
@@ -74,11 +43,33 @@
       </div>
     </details>
 
+    <section id="replay-entry" class="panel replay-entry" aria-labelledby="replay-title" hidden>
+      <div class="panel-head"><h2 id="replay-title">回放</h2></div>
+      <div class="replay-options">
+        <label for="run-select">已保存的评测<span class="select-wrap"><select id="run-select" disabled><option value="">暂无已保存的评测</option></select></span></label>
+        <form class="archive-picker" action="./" method="get">
+          <input type="hidden" name="demo" value="checkpoint-real-01">
+          <label for="archive-select">封存回放<span class="select-wrap"><select id="archive-select" name="case" required>
+            <option value="" selected disabled>选择轨迹</option>
+            <option value="S11">S11 · 轨迹</option>
+            <option value="S09">S09 · 轨迹</option>
+            <option value="S10">S10 · 轨迹</option>
+            <option value="PE-R036">PE-R036 · 轨迹</option>
+          </select></span></label>
+          <button id="demo-start" class="quiet-button" type="submit">打开像素回看</button>
+        </form>
+      </div>
+    </section>
+
     <section id="run-finish" class="run-finish" aria-labelledby="finish-title" hidden>
       <div><h2 id="finish-title"></h2><p id="finish-summary"></p></div>
-      <button id="replay-run" class="replay-run" type="button" title="从接入事件开始播放完整日志"><i data-icon="restart" aria-hidden="true"></i>回看本场</button>
+      <div class="finish-actions">
+        <button id="save-run" class="create" type="button" hidden>保存到回放</button>
+        <button id="discard-run" class="quiet-button" type="button" hidden>不保存</button>
+        <button id="replay-run" class="replay-run" type="button" hidden><i data-icon="restart" aria-hidden="true"></i><span id="replay-run-label">回看本场</span></button>
+      </div>
     </section>
-    <div class="workspace live-ward" id="ward">
+    <div class="workspace live-ward" id="ward" hidden>
       <section class="panel scene-panel" aria-labelledby="scene-title">
         <div class="panel-head"><h2 id="scene-title"><i data-icon="monitor" aria-hidden="true"></i>急诊观察室</h2><span class="run-state" id="run-state">待接诊</span></div>
         <div class="scene-viewport">
@@ -105,18 +96,27 @@
       <section class="panel live-detail" aria-labelledby="detail-title">
         <div class="panel-head"><h2 id="detail-title"><i data-icon="file" aria-hidden="true"></i>事件详情</h2><span id="event-phase"></span></div>
         <div class="event-content" aria-live="polite" aria-atomic="false">
-          <p id="event-meta" class="event-meta">诊室待命</p><h3 id="event-title">等待载入</h3><p id="event-summary">载入封存运行后可查看工具调用。</p>
+          <p id="event-meta" class="event-meta">诊室待命</p><h3 id="event-title">等待接诊</h3><p id="event-summary">创建会话并连接 agent 后可查看工具调用。</p>
           <div id="event-data"></div>
         </div>
       </section>
     </div>
-    <section class="panel journal" aria-labelledby="journal-title">
-      <div class="panel-head"><h2 id="journal-title"><i data-icon="timeline" aria-hidden="true"></i>交互日志</h2><span id="journal-count">0 条事件</span></div>
+    <section id="interaction-journal" class="panel journal" aria-labelledby="journal-title" hidden>
+      <div class="panel-head"><h2 id="journal-title"><i data-icon="timeline" aria-hidden="true"></i><span id="journal-heading">交互日志</span></h2><span id="journal-count">0 条事件</span></div>
       <p id="journal-empty">连接模型后，工具请求和返回会依次出现在这里。</p>
       <ol id="event-list" aria-label="按记录顺序排列的事件"></ol>
     </section>
-    <footer><span>像素医院 · MIMIC-IV</span><a href="records.html">打开静态病例阅档 ↗</a></footer>
+    <section id="agent-demo" class="panel agent-demo" aria-labelledby="demo-title" hidden>
+      <div class="panel-head"><h2 id="demo-title">封存轨迹明细</h2><a class="quiet-button" href="./#replay-entry">选择其他轨迹</a></div>
+      <div class="demo-body">
+        <p id="demo-status" role="status">正在读取封存轨迹…</p>
+        <button id="demo-show-trajectory" class="quiet-button" type="button" hidden>查看就诊明细</button>
+        <section id="demo-trajectory" class="demo-trajectory" hidden aria-labelledby="demo-trajectory-title"><div class="demo-heading"><h3 id="demo-trajectory-title"></h3><button id="demo-close-trajectory" type="button" class="quiet-button">收起轨迹</button></div><p id="demo-trajectory-status" role="status"></p><nav id="demo-visit-nav" aria-label="该患者的就诊"></nav><div id="demo-visit"></div></section>
+        <section id="demo-record" class="demo-record" hidden aria-labelledby="demo-record-title"><h3 id="demo-record-title">证据原文</h3><div id="demo-record-body"></div></section>
+      </div>
+    </section>
+
   </main>
-  <script src="icons.js"></script><script src="closeup.js"></script><script src="room.js"></script><script src="live.js"></script><script src="audit.js"></script><script src="demo.js"></script>
+  <script src="icons.js"></script><script src="closeup.js"></script><script src="room.js"></script><script src="live.js"></script><script src="demo.js"></script>
 </body>
 </html>

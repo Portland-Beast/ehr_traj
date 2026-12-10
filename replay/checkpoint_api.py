@@ -72,6 +72,13 @@ def _trajectory(case,audit):
     return {key:raw[key] for key in fields}
 
 
+def _run(manifest, receipt):
+    return dict(id=RUN_ID, status='archived', started_at=manifest['started_at'],
+                completed_at=receipt['completed_at'], agent_runtime=manifest['agent_runtime'],
+                model=manifest['model'], model_version_verified=manifest['model_version_verified'],
+                transport='cli', source_type='annotation_archive')
+
+
 def summary():
     manifest,receipt,calls,decisions,audit,output=_sealed()
     counts=[]
@@ -79,10 +86,7 @@ def summary():
         tr=_trajectory(case,audit)
         counts.append(dict(case_id=case,encounters=len(tr['encounters']),clinical_events=tr['event_count'],
                            source_rows=tr['source_row_count'],notes=len(tr['notes'])))
-    return dict(run=dict(id=RUN_ID,status='archived',started_at=manifest['started_at'],
-                         completed_at=receipt['completed_at'],agent_runtime=manifest['agent_runtime'],
-                         model=manifest['model'],model_version_verified=manifest['model_version_verified'],
-                         transport='cli',source_type='annotation_archive'),
+    return dict(run=_run(manifest, receipt),
                 receipt={key:receipt[key] for key in ('calls','failed_calls','nodes')},
                 trajectories=counts,nodes=[_display_node(n) for n in decisions['nodes']],
                 agent_output=_display_node(output),
@@ -94,15 +98,28 @@ def summary():
                 formal_benchmark_ready=False)
 
 
-def events():
-    _,_,calls,_,_,_=_sealed()
+def _events(calls, case=None):
     result=[]
     for i,call in enumerate(calls,1):
-        result.append(dict(seq=i,call_id=f'annotation-{i}',type='call_failed' if call['is_error'] else 'call_returned',
+        if case is not None and call['case_id'] != case:
+            continue
+        result.append(dict(seq=len(result)+1,source_seq=i,call_id=f'annotation-{i}',type='call_failed' if call['is_error'] else 'call_returned',
                            tool=call['tool'],arguments=call['args'],case_id=call['case_id'],at=call['at'],
                            result=call['result'],source_type='annotation_archive',return_time_recorded=False,
                            timestamp_basis='recorded_call_time'))
-    return dict(run_id=RUN_ID,events=result)
+    return result
+
+
+def events():
+    _,_,calls,_,_,_=_sealed()
+    return dict(run_id=RUN_ID,events=_events(calls))
+
+
+def case_replay(case):
+    manifest,receipt,calls,decisions,audit,_=_sealed()
+    return dict(run=_run(manifest, receipt), case_id=case, trajectory=_trajectory(case, audit),
+                events=_events(calls, case),
+                nodes=[_display_node(n) for n in decisions['nodes'] if n['case_id'] == case])
 
 
 def trajectory(case):

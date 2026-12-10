@@ -138,6 +138,41 @@ class Store:
             rows = [dict(row, run_id=row["id"]) for row in db.execute("SELECT runs.*, COALESCE(p.time_policy, 'legacy_proxy') AS time_policy FROM runs LEFT JOIN run_policies p ON runs.id=p.run_id ORDER BY runs.rowid DESC")]
         return [self._recover_if_abandoned(row) for row in rows]
 
+    def _delete_run(self, db, run_id):
+        db.execute("DELETE FROM open_calls WHERE run_id=?", (run_id,))
+        db.execute("DELETE FROM events WHERE run_id=?", (run_id,))
+        db.execute("DELETE FROM run_policies WHERE run_id=?", (run_id,))
+        db.execute("DELETE FROM runs WHERE id=?", (run_id,))
+
+    def archive_completed(self, run_id, destination):
+        with self._write() as draft:
+            with destination._write() as archive:
+                already_saved = archive.execute("SELECT 1 FROM runs WHERE id=?", (run_id,)).fetchone()
+                if already_saved:
+                    return self._run(archive, run_id)
+                run = self._run(draft, run_id)
+                if run["status"] != "completed":
+                    raise ValueError("run_not_completed")
+                archive.execute(
+                    """INSERT INTO runs(id, case_id, condition, status, client_name, created_at, updated_at)
+                       VALUES (:id, :case_id, :condition, :status, :client_name, :created_at, :updated_at)""", run
+                )
+                archive.execute("INSERT INTO run_policies VALUES (?, ?)", (run_id, run["time_policy"]))
+                archive.executemany(
+                    "INSERT INTO events(run_id, seq, type, call_id, tool, data, at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    draft.execute("SELECT run_id, seq, type, call_id, tool, data, at FROM events WHERE run_id=?",
+                                  (run_id,)),
+                )
+            # The replay is durable before the temporary session is removed.
+            self._delete_run(draft, run_id)
+            return run
+
+    def discard_finished(self, run_id):
+        with self._write() as draft:
+            if self._run(draft, run_id)["status"] not in {"completed", "interrupted"}:
+                raise ValueError("run_not_finished")
+            self._delete_run(draft, run_id)
+
     def events(self, run_id, after=0):
         if not isinstance(after, int) or after < 0:
             raise ValueError("invalid event cursor")

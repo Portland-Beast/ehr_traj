@@ -12,16 +12,10 @@
     advance_time: ["推进临床时间", "bed", "wait", "clock"],
     submit_answer: ["提交接诊决定", "desk", "submit", "file"]
   };
-  const states = {waiting:"等待模型连接", connected:"模型已连接", completed:"已提交 · 可回看", interrupted:"已断开 · 未提交"};
+  const states = {waiting:"等待模型连接", connected:"模型已连接", completed:"评测已提交", interrupted:"已断开 · 未提交"};
   const conditions = {full_history:"完整病史", current_only:"仅本次就诊", matched_irrelevant:"等长无关病史"};
   const categories = {measurement:"测量和检验", note:"临床记录", order:"医嘱", medication:"用药", procedure:"处置", encounter:"就诊动态"};
   const visitLabel = id => id === "unassigned" ? "患者级·就诊归属未定" : id === "current" ? "本次就诊" : id;
-  const controlReasons = {
-    no_prior_history:"该病例在观察窗内没有可供匹配的既往记录。",
-    review_missing:"该病例缺少已审阅的对照记录。",
-    review_invalid:"该病例的对照记录未通过校验。",
-    unmatched:"已审阅记录未满足该病例的对照匹配条件。"
-  };
   const decisions = {d_dimer_first:"先查 D-dimer", direct_ctpa:"直接 CTPA", abstain:"暂不作答"};
   const errors = {
     visit_not_visible:"该次既往就诊在当前病史范围内不可见。",
@@ -34,19 +28,18 @@
     client_disconnected:"MCP 客户端已断开。", adapter_disconnected:"MCP 适配进程已断开。",
     run_completed:"会话已在该调用返回前完成。"
   };
-  const phaseNames = {request:"收到请求", returned:"已返回", failed:"调用失败", connected:"已连接", ended:"已结束", interrupted:"已断开"};
+  const phaseNames = {request:"收到请求", returned:"已返回", failed:"调用失败", connected:"已连接", ended:"决策结果", interrupted:"评测中断", trajectory_visit:"就诊记录", decision_result:"决策结果"};
   const phaseFor = event => ({call_started:"request", call_returned:"returned", call_failed:"failed", initialized:"connected"})[event.type] || event.type;
   const toolInfo = name => Object.hasOwn(tools, name) ? tools[name] : null;
   const titleFor = event => toolInfo(event.tool)?.[0] || event.tool || "调用工具";
-  const lifecycleTitles = {connected:"模型接诊待命", ended:"接诊完成", interrupted:"会话中断"};
+  const lifecycleTitles = {connected:"模型接诊待命", ended:"评测完成 · 决策结果", interrupted:"会话中断 · 决策结果", decision_result:"决策结果"};
   const terminal = status => status === "completed" || status === "interrupted" || status === "annotation_archived";
   const wallTime = at => {
     const date = new Date(at);
     return Number.isNaN(date.valueOf()) ? "" : date.toLocaleTimeString("zh-CN", {hour12:false});
   };
   const runPath = run => "/api/runs/" + encodeURIComponent(run.id);
-  const pageParams = new URLSearchParams(location.search);
-  const liveMode = pageParams.get("live") === "1" && !pageParams.has("demo");
+  const liveMode = !new URLSearchParams(location.search).has("demo");
   let run = null, runs = [], events = [], pending = new Map(), requests = new Map();
   let selected = -1, following = false, playing = false, generation = 0;
   let lastShownAt = 0;
@@ -80,9 +73,11 @@
   }
   function updateRunOptions() {
     const select = get("run-select");
-    select.replaceChildren(new Option("选择会话", ""));
-    for (const item of runs) select.add(new Option(runLabel(item), item.id));
-    select.value = run?.id || "";
+    const completed = runs.filter(item => item.saved);
+    select.replaceChildren(new Option(completed.length ? "选择一场回放" : "暂无已保存的评测", ""));
+    for (const item of completed) select.add(new Option(runLabel(item), item.id));
+    select.disabled = !completed.length;
+    select.value = run?.saved ? run.id : "";
   }
   function savePosition() {
     if (!run || selected < 0) return;
@@ -101,14 +96,15 @@
     if (!run) return;
     run.status = status;
     get("skill-link").hidden = false;
+    get("ward").hidden = get("interaction-journal").hidden = false;
     if (clientName) run.client_name = clientName;
     const index = runs.findIndex(item => item.id === run.id);
     if (index < 0) runs.unshift(run);
     else runs[index] = run;
     updateRunOptions();
-    text("run-state", states[status] || status);
+    text("run-state", run.saved ? "已保存 · 可回放" : states[status] || status);
     get("run-state").dataset.status = status;
-    text("page-title", terminal(status) ? "接诊回看" : status === "waiting" ? "等待接入" : "接诊直播");
+    text("page-title", run.saved ? "评测回放" : terminal(status) ? "评测结果" : status === "waiting" ? "等待接入" : "评测进行中");
     document.title = get("page-title").textContent + " · 像素医院";
     get("lobby-intro").hidden = true;
     text("ward-context", [run.case_id, conditions[run.condition] || run.condition, run.client_name ? "客户端 " + run.client_name : ""].filter(Boolean).join(" · "));
@@ -135,9 +131,10 @@
   }
   function callLabel(event) {
     const start = requestFor(event);
-    return start ? (start.source_type === "annotation_archive" ? "调用 #" : "请求 #") + start.seq : "";
+    return start ? (start.source_type === "annotation_archive" ? "封存调用 #" + start.source_seq : "请求 #" + start.seq) : "";
   }
   function actionTitle(event, limit = 50) {
+    if (event.type === "trajectory_visit") return event.visit.id + " · " + event.visit.kind;
     const args = requestFor(event)?.arguments || {};
     const query = brief(args.query, limit);
     const visit = brief(visitLabel(args.visit_id), 14);
@@ -176,6 +173,7 @@
     if (phase === "connected") return brief(event.client_name) || "MCP 客户端已就绪";
     if (phase === "interrupted") return "未记录成功提交";
     if (phase === "ended") return "可回看全部事件";
+    if (phase === "trajectory_visit") return event.visit.start + " 至 " + event.visit.end;
     return "";
   }
   function appendRow(event, index) {
@@ -194,7 +192,7 @@
     button.append(node("span", "#" + event.seq), copy);
     const label = node("span", phaseNames[phase] || event.type, "phase");
     label.dataset.phase = phase;
-    const time = node("time", wallTime(event.at));
+    const time = node("time", event.at ? wallTime(event.at) : "");
     if (event.at) time.dateTime = event.at;
     button.append(label, time);
     const li = node("li");
@@ -217,29 +215,74 @@
     }
     if (newestStatus) updateStatus(newestStatus, clientName);
     get("journal-empty").hidden = !!events.length;
-    text("journal-count", events.length + " 条事件");
-    const end = events.at(-1);
-    if (end?.type === "ended" || end?.type === "interrupted") {
-      const start = events[0];
-      const seconds = Math.max(0, Math.round((Date.parse(end.at) - Date.parse(start.at)) / 1000));
-      const duration = seconds < 60 ? seconds + " 秒" : Math.floor(seconds / 60) + " 分 " + (seconds % 60) + " 秒";
-      text("finish-title", end.type === "ended" ? "提交回执已保存" : "接诊中断，未提交");
-      text("finish-summary", [requests.size + " 次工具调用", events.length + " 条事件",
-        start.type === "connected" && Number.isFinite(seconds) ? "接入时长 " + duration : ""].filter(Boolean).join(" · "));
-      get("run-finish").dataset.status = end.type;
-      get("run-finish").hidden = false;
-    }
+    const archivedResult = events.at(-1)?.type === "decision_result";
+    const count = archivedResult ? events.length - 1 : events.length;
+    const unit = events[0]?.type === "trajectory_visit" ? " 次就诊" : archivedResult ? " 次调用" : " 条事件";
+    text("journal-count", count + unit + (archivedResult ? " · 决策结果" : ""));
+    showFinish();
     if (liveUpdate && following && events.length) {
       if (selected < 0) show(0);
       scheduleFrames();
     }
     controls();
   }
+  function showFinish() {
+    const end = events.at(-1);
+    if (end?.type !== "ended" && end?.type !== "interrupted") return;
+    const start = events[0];
+    const seconds = Math.max(0, Math.round((Date.parse(end.at) - Date.parse(start.at)) / 1000));
+    const duration = seconds < 60 ? seconds + " 秒" : Math.floor(seconds / 60) + " 分 " + (seconds % 60) + " 秒";
+    text("finish-title", run.saved ? "已保存到回放" : end.type === "ended" ? "评测已完成" : "评测连接中断");
+    text("finish-summary", [requests.size + " 次工具调用", events.length + " 条事件",
+      start.type === "connected" && Number.isFinite(seconds) ? "接入时长 " + duration : ""].filter(Boolean).join(" · "));
+    get("run-finish").dataset.status = end.type;
+    get("run-finish").hidden = false;
+    get("save-run").hidden = run.saved || end.type !== "ended";
+    get("discard-run").hidden = run.saved;
+    get("replay-run").hidden = !run.saved;
+  }
   function fact(parent, name, value) {
     if (value === undefined || value === null || value === "") return;
     const row = node("dl", null, "fact");
     row.append(node("dt", name), node("dd", typeof value === "object" ? json(value) : value));
     parent.append(row);
+  }
+  function renderDecision(event, index, parent) {
+    const archived = event.type === "decision_result";
+    const interrupted = event.type === "interrupted";
+    const receipt = event.type === "ended" ? events.slice(0, index).reverse().find(item =>
+      item.type === "call_returned" && item.tool === "submit_answer" &&
+      item.call_id === event.call_id && item.result?.received === true) : null;
+    const submitted = receipt ? requestFor(receipt)?.arguments : null;
+    const choice = archived ? run.archivedDecision?.reference_choice : submitted?.choice;
+    const recordedScore = archived ? run.archivedDecision?.wells_score : submitted?.wells_score;
+    const bounds = receipt?.result.score_range;
+    const hasBounds = Array.isArray(bounds) && bounds.length === 2 && bounds.every(Number.isFinite);
+    const score = Number.isFinite(recordedScore) ? recordedScore
+      : hasBounds && bounds[0] === bounds[1] ? bounds[0] : null;
+    const values = node("div", null, "decision-values");
+    fact(values, "最终检查选择", choice && choice !== "abstain" && Object.hasOwn(decisions, choice)
+      ? decisions[choice] : "未确定");
+    fact(values, "Wells 评分", score === null ? "未确定" : score + " 分");
+    parent.append(values);
+    if (hasBounds && score === null) fact(parent, "Wells 范围", bounds[0] + "–" + bounds[1] + " 分");
+    if (archived) {
+      if (run.analysis?.childElementCount) parent.append(run.analysis);
+      else fact(parent, "封存决策分析", "未确定");
+    }
+    if (interrupted) fact(parent, "中断原因", Object.hasOwn(errors, event.reason) ? errors[event.reason] : event.reason);
+    if (submitted) {
+      if (choice === "abstain") fact(parent, "Agent 作答", "暂不作答");
+      fact(parent, "提交理由", submitted.reason);
+      fact(parent, "引用证据", submitted.evidence_ids?.join("、"));
+      fact(parent, "引用指南", submitted.guideline_ids?.join("、"));
+    }
+    return {
+      title: interrupted ? "模型已断开 · 决策结果" : lifecycleTitles[event.type],
+      summary: archived ? "封存决策台" : interrupted ? "评测连接中断。"
+        : receipt ? "本场 agent 已提交评测结果。" : "评测已结束。",
+      view: {title:"决策结果", station:"desk", activity:"decision", icon:"book", phase:"decision_result"}
+    };
   }
   function raw(parent, title, value) {
     if (value === undefined) return;
@@ -424,7 +467,10 @@
     const phaseLabel = phaseNames[phase] || "";
     text("event-phase", phaseLabel);
     get("event-phase").dataset.phase = phase;
-    const meta = event ? ["事件 #" + event.seq, (event.source_type === "annotation_archive" ? "记录调用 " : "本机 ") + wallTime(event.at), event.case_id, event.tool, callLabel(event)].filter(Boolean).join(" · ") : run ? run.case_id + " · " + conditions[run.condition] : "诊室待命";
+    const meta = event?.type === "trajectory_visit" ? [event.case_id, "第 " + event.seq + " 次就诊"].join(" · ")
+      : event?.type === "decision_result" ? event.case_id + " · 封存决策台"
+      : event ? ["事件 #" + event.seq, (event.source_type === "annotation_archive" ? "记录调用 " : "本机 ") + wallTime(event.at), event.case_id, event.tool, callLabel(event)].filter(Boolean).join(" · ")
+      : run ? run.case_id + " · " + conditions[run.condition] : "诊室待命";
     text("event-meta", meta);
     let title, summary, view, presence = "waiting";
     if (!event) {
@@ -432,22 +478,18 @@
       summary = run ? "模型完成 MCP 初始化后，医生才会进入观察室。" : liveMode
         ? "创建会话，或打开已有会话查看记录。"
         : "载入封存运行后可查看工具调用。";
+    } else if (phase === "trajectory_visit") {
+      const visit = event.visit;
+      title = actionTitle(event);
+      summary = phaseNote(event);
+      view = {title:"查阅就诊档案", station:"records", activity:"review", icon:"archive", phase};
+      fact(data, "归档临床事件", visit.events);
+      fact(data, "归档文书", visit.notes);
     } else if (phase === "connected") {
       title = lifecycleTitles[phase]; presence = "idle";
       summary = (event.client_name || "MCP 客户端") + " 已完成初始化，等待下一次工具请求。";
-    } else if (phase === "interrupted") {
-      title = "模型已断开"; summary = "会话中断，未记录成功提交。已发生的事件可以继续回看。";
-      fact(data, "中断原因", Object.hasOwn(errors, event.reason) ? errors[event.reason] : event.reason);
-    } else if (phase === "ended") {
-      title = "接诊完成"; summary = "本次会话已结束，可以从第一条事件开始回看。";
-      const receipt = events.slice(0, index).reverse().find(item => item.type === "call_returned" && item.tool === "submit_answer" && item.call_id === event.call_id && item.result?.received === true);
-      if (receipt) {
-        view = appearance(receipt, index);
-        const args = requests.get(receipt.call_id)?.arguments || {};
-        fact(data, "已接收的决定", decisions[args.choice] || args.choice);
-        fact(data, "评分状态", "探索运行，未评分");
-        if (args.reason) fact(data, "提交理由", args.reason);
-      }
+    } else if (phase === "decision_result" || phase === "ended" || phase === "interrupted") {
+      ({title, summary, view} = renderDecision(event, index, data));
     } else {
       view = appearance(event, index);
       presence = "idle";
@@ -572,21 +614,24 @@
   }
   function resetRoom() {
     generation++;
-    window.dispatchEvent(new CustomEvent("pixel-mode", {detail:{mode:"clinical"}}));
     clearWire(); stopFrames();
     run = null; events = []; requests = new Map(); pending = new Map();
     get("event-list").replaceChildren();
     get("journal-empty").hidden = false;
     text("journal-empty", liveMode ? "连接模型后，工具请求和返回会依次出现在这里。" : "载入后可查看真实工具调用。");
+    text("journal-heading", "交互日志");
     text("journal-count", "0 条事件"); text("run-state", liveMode ? "待接诊" : "待载入");
     delete get("run-state").dataset.status;
     get("ward-context").hidden = true; text("ward-context", "");
     get("connection").hidden = true; get("connection").open = false;
     window.setClinicianIdentity?.(null);
     get("run-finish").hidden = true;
-    text("page-title", liveMode ? "接诊大厅" : "阶段演示");
-    document.title = liveMode ? "像素医院 · 实时诊室" : "像素医院 · 阶段演示";
-    text("lobby-intro", liveMode ? "选择一次真实就诊，或打开已经保存的接诊记录。" : "回看本次阶段展示的封存标注运行。");
+    get("ward").hidden = get("interaction-journal").hidden = true;
+    get("save-run").hidden = get("discard-run").hidden = get("replay-run").hidden = true;
+    get("save-run").disabled = get("discard-run").disabled = false;
+    text("page-title", liveMode ? "轨迹评测" : "封存回放");
+    document.title = liveMode ? "像素医院 · 实时诊室" : "像素医院 · 封存回放";
+    text("lobby-intro", liveMode ? "选择评测轨迹，创建会话并连接 agent。" : "查看已封存的真实调用和证据。");
     get("lobby-intro").hidden = false;
     text("config", ""); text("copy-state", "");
     get("run-select").value = "";
@@ -622,7 +667,6 @@
   }
   function selectRun(id, supplied) {
     const url = new URL(location.href);
-    url.searchParams.delete("demo");
     url.hash = id ? "run=" + encodeURIComponent(id) : "";
     history.replaceState(null, "", url);
     return openRun(id, supplied);
@@ -632,18 +676,6 @@
     get("startup").hidden = false;
     text("startup-message", message);
   }
-  function updateConditions(cases) {
-    const item = cases.find(row => row.id === get("case-select").value);
-    const condition = get("condition-select");
-    const control = condition.querySelector('option[value="matched_irrelevant"]');
-    control.disabled = !(item?.control_policies || []).includes(get("time-policy").value);
-    if (control.disabled && condition.value === control.value) condition.value = "full_history";
-    const hint = get("control-hint");
-    hint.hidden = !item || !control.disabled;
-    hint.hidden = !item;
-    hint.textContent = item ? (item.exploratory ? "探索候选尚未完成核验，可能仍因证据不足而弃答。" + (item.original_case ? "该候选与原 " + item.original_case + " 是同一次就诊。" : "") : "") + (!control.disabled ? "" : "等长无关病史暂不可用。" + (controlReasons[item.control_status] || "此病例尚无可用的对照匹配。")) : "";
-    hint.hidden = !hint.textContent;
-  }
   async function setup() {
     resetRoom();
     if (!local) {
@@ -651,33 +683,31 @@
       return;
     }
     if (!liveMode) return;
+    get("replay-entry").hidden = false;
     const [catalog, history] = await Promise.allSettled([api("/api/cases"), api("/api/runs")]);
     if (catalog.status === "rejected" && history.status === "rejected") {
       startup("未能连接本机诊室服务。启动服务后，从下方链接进入。");
       return;
     }
-    get("skill-link").hidden = run?.status === "annotation_archived"; get("lobby").hidden = false;
+    get("lobby").hidden = false;
     const cases = catalog.status === "fulfilled" ? catalog.value.cases : [];
+    get("skill-link").hidden = !cases.length;
     const select = get("case-select");
     for (const [label, exploratory] of [["探索候选 · 尚未核验", true], ["原抽样就诊", false]]) {
       const group = document.createElement("optgroup"); group.label = label;
       for (const item of cases.filter(row => Boolean(row.exploratory) === exploratory)) {
-        group.append(new Option(item.id + (item.original_case ? "（同 " + item.original_case + "）" : "") + (item.pathway ? " · " + item.pathway : ""), item.id));
+        group.append(new Option(item.id, item.id));
       }
       if (group.children.length) select.append(group);
     }
     select.disabled = get("create-run").disabled = !cases.length;
-    if (!cases.length) select.add(new Option("暂无可用真实就诊", ""));
-    select.addEventListener("change", () => updateConditions(cases));
-    get("time-policy").addEventListener("change", () => updateConditions(cases));
-    updateConditions(cases);
+    if (!cases.length) select.add(new Option("暂无已准备的评测轨迹", ""));
     if (history.status === "fulfilled") runs = history.value.runs;
     updateRunOptions();
-    if (run?.status === "annotation_archived") return;
     const id = idFromLocation();
     if (id) await openRun(id);
     if (catalog.status === "rejected") notice("无法读取本机病例目录 · " + catalog.reason.message);
-    else if (!cases.length) notice("请先在这台获授权的电脑上准备真实病例，已有会话仍可回看。");
+    else if (!cases.length && !id) notice("导入授权原始数据并生成病例索引后即可创建评测。");
     if (history.status === "rejected") notice("无法读取会话列表 · " + history.reason.message);
   }
   get("run-select").addEventListener("change", event => selectRun(event.target.value));
@@ -689,7 +719,7 @@
     get("create-run").disabled = true; notice();
     try {
       const detail = await api("/api/runs", {method:"POST", headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({case_id:get("case-select").value, condition:get("condition-select").value, time_policy:get("time-policy").value})});
+        body:JSON.stringify({case_id:get("case-select").value, condition:"full_history"})});
       if (generation === token) await selectRun(detail.run.id, detail);
       else if (!runs.some(item => item.id === detail.run.id)) { runs.unshift(detail.run); updateRunOptions(); }
     } catch (error) {
@@ -698,6 +728,34 @@
       creating = false; get("create-run").disabled = false;
     }
   });
+  async function finishRun(action) {
+    if (!run || run.saved || !terminal(run.status)) return;
+    const token = generation;
+    const id = run.id;
+    get("save-run").disabled = get("discard-run").disabled = true;
+    notice();
+    try {
+      const result = await api(runPath(run) + "/" + action, {method:"POST"});
+      runs = runs.filter(item => item.id !== id);
+      if (action === "save") {
+        runs.unshift(result.run);
+        if (generation === token) {
+          run = result.run;
+          updateStatus(run.status, run.client_name);
+          showFinish();
+        } else updateRunOptions();
+      } else if (generation === token) {
+        await selectRun("");
+        notice("本场评测已放弃。");
+      }
+    } catch (error) {
+      if (generation === token) notice(error.message);
+    } finally {
+      if (generation === token) get("save-run").disabled = get("discard-run").disabled = false;
+    }
+  }
+  get("save-run").addEventListener("click", () => finishRun("save"));
+  get("discard-run").addEventListener("click", () => finishRun("discard"));
   get("copy-config").addEventListener("click", async () => {
     const token = generation;
     try {
@@ -745,30 +803,36 @@
     });
   }
   window.addEventListener("hashchange", () => {
-    if (local && liveMode && !new URLSearchParams(location.search).has("demo") && idFromLocation() !== (run?.id || "")) openRun(idFromLocation());
+    if (local && liveMode && idFromLocation() !== (run?.id || "")) openRun(idFromLocation());
   });
   window.addEventListener("pagehide", () => { savePosition(); clearWire(); });
   window.addEventListener("pageshow", event => {
     if (event.persisted && run && !terminal(run.status)) watch(generation);
   });
-  window.loadAnnotationDemo = payload => {
+  window.loadArchiveReplay = payload => {
     resetRoom(); notice();
-    run = {id:payload.run.id, case_id:"S09 / S10 / PE-R036", status:"annotation_archived", condition:"full_history", client_name:"标注 agent · 已封存"};
-    text("page-title", "真实 agent 演示回看");
-    document.title = "真实 agent 演示 · 像素医院";
-    text("run-state", "已封存 · 标注工作流"); get("run-state").dataset.status="annotation_archived";
+    const visitsOnly = !payload.events.length;
+    const frames = visitsOnly ? payload.visits.map((visit, index) => ({
+      seq:index + 1, type:"trajectory_visit", visit, case_id:payload.case_id
+    })) : payload.events;
+    run = {id:payload.run.id + ":" + payload.case_id, case_id:payload.case_id, status:"annotation_archived",
+      archivedDecision:payload.nodes[0], analysis:payload.analysis};
+    text("page-title", payload.case_id + " · 像素回看");
+    document.title = get("page-title").textContent + " · 像素医院";
+    text("run-state", visitsOnly ? "已封存 · 纵向就诊" : "已封存 · 标注工作流");
+    get("run-state").dataset.status="annotation_archived";
     get("lobby-intro").hidden=true;
-    get("lobby").hidden=true;
-    get("control-hint").hidden=true;
-    text("ward-context", "真实 Codex 标注 agent · CLI工具 · 三个病例 · 回看已完成执行，非当前直播");
-    get("ward-context").hidden=false;get("skill-link").hidden=true;
-    window.setClinicianIdentity?.("标注 agent");
-    ingest(payload.events,false);
-    text("finish-title", "真实标注输出已封存");
-    text("finish-summary", payload.events.length+" 次实际工具调用 · 不含模拟握手或提交事件 · 返回时刻和耗时未记录");
+    get("skill-link").hidden=true;
+    get("ward").hidden = get("interaction-journal").hidden = false;
+    window.setClinicianIdentity?.(visitsOnly ? null : "标注 agent");
+    text("journal-heading", visitsOnly ? "就诊时间线" : "工具调用日志");
+    ingest([...frames, {seq:frames.length + 1, type:"decision_result", case_id:payload.case_id}], false);
+    text("finish-title", visitsOnly ? "纵向就诊回看" : "封存工具调用回看");
+    text("finish-summary", frames.length + (visitsOnly ? " 次归档就诊" : " 次实际调用") + " · 最后展示决策结果");
     get("run-finish").hidden=false;get("run-finish").dataset.status="annotation_archived";
+    get("replay-run").hidden=false;
+    text("replay-run-label", visitsOnly ? "播放就诊轨迹" : "播放工具调用");
     show(0);
-    window.dispatchEvent(new CustomEvent("pixel-mode", {detail:{mode:"annotation"}}));
   };
   window.seekAnnotationEvidence = (caseId,evidenceId) => {
     if(run?.status!=="annotation_archived") return false;
@@ -776,6 +840,4 @@
     if(index<0)return false;seek(index);get("ward").scrollIntoView({block:"start"});return true;
   };
   window.pixelWorkbenchReady = setup();
-  // resetRoom runs before setup first awaits; archive replay does not depend on clinical catalogue.
-  window.pixelWorkbenchShellReady = Promise.resolve();
 })();

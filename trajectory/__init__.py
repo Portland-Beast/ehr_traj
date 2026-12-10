@@ -1,1 +1,1 @@
-"""Full-source longitudinal ingestion and reviewable decision-point discovery."""
+"""Full-source longitudinal ingestion and trajectory export."""

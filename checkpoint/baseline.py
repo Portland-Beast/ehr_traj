@@ -25,7 +25,7 @@ def build():
         coverage={name:db.execute('SELECT count(*) FROM '+table).fetchone()[0]
                   for name,table in [('patients','patients'),('visits','visits'),('records','records')]}
         coverage['source_tables']=db.execute('SELECT count(DISTINCT name) FROM tables').fetchone()[0]
-    sources=['guidance/ng158.json','trajectory/store.py','trajectory/discover.py',
+    sources=['guidance/ng158.json','trajectory/store.py',
              'ehr_mcp/live_session.py','ehr_mcp/history_sources.py',
              'local_work/screening/sample.csv','local_work/pe-reassessment/candidates.json']
     baseline=dict(created_at=datetime.now(timezone.utc).isoformat(),scope='suspected_PE_next_test',
